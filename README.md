@@ -1,0 +1,48 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" alt="Icona di D Music">
+
+# D Music
+
+**La tua musica da una parte, i tuoi audiolibri dall'altra.**
+
+Un lettore musicale nativo per Android, semplice e pieno di animazioni.
+
+<a href="https://github.com/carellice/d-music/releases/latest"><img src="https://img.shields.io/github/v/release/carellice/d-music?label=Scarica%20APK&style=for-the-badge&color=FF5E7E&labelColor=0B0918" alt="Scarica l'APK"></a>
+
+<img src="https://img.shields.io/badge/Android-8.0%2B-C850FF?style=flat-square&labelColor=0B0918" alt="Android 8.0+">
+<img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-C850FF?style=flat-square&labelColor=0B0918" alt="Kotlin e Jetpack Compose">
+
+</div>
+
+<p align="center">
+  <img src="docs/screenshots/musica.png" width="24%" alt="Musica">
+  <img src="docs/screenshots/lettore.png" width="24%" alt="Lettore con il vinile">
+  <img src="docs/screenshots/audiolibri.png" width="24%" alt="Audiolibri">
+  <img src="docs/screenshots/libro.png" width="24%" alt="Lettore di un audiolibro">
+</p>
+
+## Cosa fa
+
+- **Due sezioni separate**: Musica e Audiolibri, con un selettore a pillola che scorre e colori diversi per ciascuna.
+- **Musica**: tutti i brani e gli album del telefono, ricerca istantanea, riproduzione casuale e ripetizione.
+- **Audiolibri**: ogni libro ricorda il capitolo e il punto in cui eri rimasto, con "Continua ad ascoltare", salti di 30 secondi, velocità da 0,8× a 2× e timer di spegnimento.
+- **Riconoscimento automatico**: sono audiolibri i file nella cartella `Audiobooks` o `Audiolibri` del telefono, i file `.m4b` e quelli marcati come audiolibro. Un album finito nel posto sbagliato si sposta con un tocco («È un audiolibro» / «Sposta nella musica») o tenendolo premuto.
+- **Riproduzione in background** con notifica, comandi delle cuffie e schermata di blocco. Si ferma da sola se stacchi le cuffie.
+- **Aggiornamenti dall'app**: tocca l'icona in alto a destra, D Music legge l'ultima release di questa repository, scarica l'APK e lo installa. Quando c'è una versione nuova compare un avviso in Home.
+
+## Animazioni
+
+La D del logo che si disegna onda dopo onda all'apertura, nebulose di sfondo che si muovono e cambiano colore con la sezione, vinile che gira con la copertina mentre suona, barra di avanzamento a onda che ondeggia a tempo, copertina del libro che respira, pulsante play che pulsa e si trasforma in pausa, righe che entrano a cascata, pressioni a molla ovunque. Gli album senza copertina ne ricevono una disegnata con i loro colori.
+
+## Installazione
+
+Scarica `DMusic-x.y.z.apk` dall'[ultima release](https://github.com/carellice/d-music/releases/latest) e aprilo sul telefono (Android 8.0 o successivo). Al primo avvio D Music chiede il permesso di leggere i file audio.
+
+## Compilare
+
+Serve JDK 17 e Android SDK. `gradlew assembleRelease` firma con la chiave indicata in `keystore.properties` (escluso da git); senza quel file firma con la chiave di debug. Gli aggiornamenti dall'app funzionano solo se ogni release è firmata con la stessa chiave.
+
+## Licenza
+
+MIT — Flavio Ceccarelli
