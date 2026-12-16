@@ -184,7 +184,8 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
 
     private fun saveSpot(force: Boolean) {
         val c = controller ?: return
-        if (!isBook) return
+        // Coda vuota (dopo Stop): non c'è un punto da salvare, scriverebbe capitolo 1 da capo.
+        if (!isBook || c.mediaItemCount == 0) return
         val now = SystemClock.elapsedRealtime()
         // In pausa non si riscrive: il punto può essere arrivato nel frattempo dal server.
         if (!force && (now - lastSave < 4000 || !c.isPlaying)) return
@@ -257,6 +258,17 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
             if (c.playbackState == Player.STATE_ENDED) c.seekTo(0, 0)
             c.play()
         }
+    }
+
+    /** Stop: salva il punto del libro, ferma tutto e toglie la coda, così spariscono lettore e notifica. */
+    fun stop() {
+        val c = controller ?: return
+        saveSpot(force = true)
+        sleepJob?.cancel()
+        sleepAt = null
+        playerOpen = false
+        c.stop()
+        c.clearMediaItems()
     }
 
     fun next() = controller?.seekToNextMediaItem()

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { animate, AnimatePresence, motion, useMotionValue, useTransform } from 'framer-motion'
 import { accents, alpha, Palette, seedColors } from '../lib/colors.ts'
 import { back } from '../lib/store.ts'
-import { currentIndex, currentTrack, cycleRepeat, cycleSleep, cycleSpeed, next, previous, seekTo, skip, toggle, toggleShuffle, usePlayer } from '../lib/player.ts'
+import { currentIndex, currentTrack, cycleRepeat, cycleSleep, cycleSpeed, next, previous, seekTo, skip, stop, toggle, toggleShuffle, usePlayer } from '../lib/player.ts'
 import { hashCode, KotlinRandom } from '../lib/kotlinRandom.ts'
 import { formatTime } from '../../../shared/format.ts'
 import type { Track } from '../../../shared/library.ts'
@@ -84,7 +84,7 @@ export function FullPlayer() {
             <div className="t-label" style={{ color: a }}>{book ? 'AUDIOLIBRO' : 'IN RIPRODUZIONE'}</div>
             <div className="t-small ellipsis" style={{ color: Palette.text, maxWidth: '100%' }}>{t?.album ?? ''}</div>
           </div>
-          <Gap w={44} />
+          <IconBtn icon="stop" label={book ? "Ferma l'audiolibro" : 'Ferma la musica'} onClick={() => { back(); stop() }} />
         </div>
         {/* The cover takes the room left, so the controls always fit, also on short screens. */}
         <div ref={coverRef} className="center" style={{ flex: 1, width: '100%', minHeight: 0, margin: '16px 0' }}>

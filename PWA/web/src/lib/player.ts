@@ -176,6 +176,19 @@ export function toggle() {
   }
 }
 
+/** Hub.stop: saves the book spot, stops and empties the queue, so the mini player and the media notification go away. */
+export function stop() {
+  if (!state.items.length) return
+  saveSpot(true)
+  if (sleepTimer) clearTimeout(sleepTimer)
+  set({ items: [], order: [], pos: 0, isBook: false, albumKey: null, isPlaying: false, position: 0, duration: 0, sleepAt: null })
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
+  write(queueKey(), null)
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = null
+}
+
 function go(pos: number) {
   saveSpot(true)
   ended = false

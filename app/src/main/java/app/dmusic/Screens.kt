@@ -571,7 +571,7 @@ fun FullPlayer(hub: Hub) {
                     Text(if (book) "AUDIOLIBRO" else "IN RIPRODUZIONE", style = Type.label.copy(color = a))
                     Text(t?.album ?: "", style = Type.small.copy(color = Palette.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Gap(w = 44.dp)
+                IconBtn(Icons.Rounded.Stop, if (book) "Ferma l'audiolibro" else "Ferma la musica") { hub.stop() }
             }
             // La copertina prende lo spazio che resta, così i comandi stanno sempre interi anche su schermi bassi.
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
