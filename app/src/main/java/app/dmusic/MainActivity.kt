@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         granted = ContextCompat.checkSelfPermission(this, audioPermission) == PackageManager.PERMISSION_GRANTED
-        if (granted) hub.reload()
+        if (granted || hub.server.config != null) hub.reload()
     }
 
     override fun onDestroy() {
@@ -74,6 +74,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Root(hub: Hub) {
         var intro by remember { mutableStateOf(true) }
+        // Chi usa solo il server non deve dare il permesso di leggere i file del telefono.
+        var serverOnly by remember { mutableStateOf(false) }
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
             granted = result[audioPermission] == true
             if (granted) hub.reload()
@@ -87,7 +89,7 @@ class MainActivity : ComponentActivity() {
             intro = false
         }
         Box(Modifier.fillMaxSize().background(Palette.ink)) {
-            if (granted) App(hub) else Welcome {
+            if (granted || serverOnly || hub.server.config != null) App(hub) else Welcome(onServer = { serverOnly = true; hub.infoOpen = true }) {
                 val perms = buildList {
                     add(audioPermission)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
@@ -106,6 +108,12 @@ private fun App(hub: Hub) {
         while (true) {
             hub.tick()
             delay(200)
+        }
+    }
+    LaunchedEffect(hub.server.config) {
+        while (hub.server.config != null) {
+            delay(30_000)
+            hub.refresh()
         }
     }
     LaunchedEffect(hub.toast) {
@@ -182,7 +190,7 @@ private fun Intro() {
 }
 
 @Composable
-private fun Welcome(onAsk: () -> Unit) {
+private fun Welcome(onServer: () -> Unit, onAsk: () -> Unit) {
     val draw = remember { Animatable(0f) }
     LaunchedEffect(Unit) { delay(1400); draw.animateTo(1f, tween(1200)) }
     Box(Modifier.fillMaxSize()) {
@@ -206,6 +214,12 @@ private fun Welcome(onAsk: () -> Unit) {
                     .bouncy(onClick = onAsk),
                 contentAlignment = Alignment.Center,
             ) { Text("Consenti l'accesso", style = Type.name.copy(color = Color.White, fontWeight = FontWeight.Bold)) }
+            Gap(h = 8.dp)
+            Text(
+                "Oppure collegati al tuo server D Music",
+                style = Type.name.copy(color = Palette.muted),
+                modifier = Modifier.clip(CircleShape).bouncy(onClick = onServer).padding(12.dp),
+            )
         }
     }
 }

@@ -1,0 +1,22 @@
+{
+  "name": "dmusic-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Server di D Music PWA: librerie per account, streaming, progressi di ascolto in SQLite.",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --watch src/main.ts",
+    "typecheck": "tsc -p ."
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "music-metadata": "13.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
+  }
+}

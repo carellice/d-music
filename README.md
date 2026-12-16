@@ -29,6 +29,7 @@ Un lettore musicale nativo per Android, semplice e pieno di animazioni.
 - **Audiolibri**: ogni libro ricorda il capitolo e il punto in cui eri rimasto, con "Continua ad ascoltare", salti di 30 secondi, velocità da 0,8× a 2× e timer di spegnimento.
 - **Riconoscimento automatico**: sono audiolibri i file nella cartella `Audiobooks` o `Audiolibri` del telefono, i file `.m4b` e quelli marcati come audiolibro. Un album finito nel posto sbagliato si sposta con un tocco («È un audiolibro» / «Sposta nella musica») o tenendolo premuto.
 - **Riproduzione in background** con notifica, comandi delle cuffie e schermata di blocco. Si ferma da sola se stacchi le cuffie.
+- **Modalità server** (facoltativa): collega l'app al tuo server D Music su CasaOS per ascoltare in streaming la musica del server, con gli stessi progressi della versione web e **Salva offline** per album e libri. Info → Server.
 - **Aggiornamenti dall'app**: tocca l'icona in alto a destra, D Music legge l'ultima release di questa repository, scarica l'APK e lo installa. Quando c'è una versione nuova compare un avviso in Home.
 
 ## Animazioni
@@ -38,6 +39,10 @@ La D del logo che si disegna onda dopo onda all'apertura, nebulose di sfondo che
 ## Installazione
 
 Scarica `DMusic-x.y.z.apk` dall'[ultima release](https://github.com/carellice/d-music/releases/latest) e aprilo sul telefono (Android 8.0 o successivo). Al primo avvio D Music chiede il permesso di leggere i file audio.
+
+## Versione web per CasaOS
+
+D Music esiste anche come app web (PWA) da installare sul tuo server di casa: stessa grafica, musica e audiolibri in streaming, un account per persona. Istruzioni in [PWA/README.md](PWA/README.md).
 
 ## Compilare
 

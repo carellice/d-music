@@ -301,6 +301,8 @@ fun AlbumDetail(hub: Hub, album: Album, book: Boolean) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(Icons.Rounded.ArrowBack, "Indietro") { if (book) hub.openBook = null else hub.openAlbum = null }
                 Spacer(Modifier.weight(1f))
+                OfflineChip(hub, album, a)
+                Gap(w = 8.dp)
                 Chip(if (book) "Sposta nella musica" else "È un audiolibro", false, a) {
                     if (book) hub.moveToMusic(album) else hub.moveToBooks(album)
                 }
@@ -789,6 +791,8 @@ fun InfoSheet(hub: Hub) {
                 Gap(h = 14.dp)
                 Text(it.replace("#", "").replace("**", "").trim(), style = Type.small, modifier = Modifier.fillMaxWidth())
             }
+            Gap(h = 24.dp)
+            ServerSection(hub)
             Gap(h = 12.dp)
             Text(
                 "Codice su GitHub",

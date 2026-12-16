@@ -7,6 +7,8 @@ import android.os.Build
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 data class Track(
@@ -82,8 +84,39 @@ object LibraryLoader {
                 if (isBook) books += track else music += track
             }
         }
+        build(music, books)
+    }
+
+    /** La libreria dell'account sul server: stesse regole di quella del telefono. */
+    fun fromServer(tracks: JSONArray, prefs: Prefs, server: Server): Library {
+        val music = mutableListOf<Track>()
+        val books = mutableListOf<Track>()
+        for (i in 0 until tracks.length()) {
+            val o = tracks.getJSONObject(i)
+            val path = o.getString("path")
+            if (o.getLong("durationMs") < 20000 || skipPath.containsMatchIn(path)) continue
+            val id = o.getLong("id")
+            val track = Track(
+                id = id,
+                uri = server.streamUri(id),
+                title = o.getString("title"),
+                artist = o.getString("artist"),
+                album = o.getString("album"),
+                albumId = o.getLong("albumId"),
+                durationMs = o.getLong("durationMs"),
+                number = o.getInt("number"),
+                path = path,
+            )
+            val key = track.albumId.toString()
+            val isBook = key !in prefs.asMusic && (o.optBoolean("auto") || key in prefs.asBook)
+            if (isBook) books += track else music += track
+        }
+        return build(music, books)
+    }
+
+    private fun build(music: List<Track>, books: List<Track>): Library {
         val songs = music.sortedBy { it.title.lowercase() }
-        Library(
+        return Library(
             songs = songs,
             albums = group(music).sortedBy { it.title.lowercase() },
             books = group(books).sortedBy { it.title.lowercase() },
@@ -97,15 +130,25 @@ object LibraryLoader {
     }
 }
 
-/** Preferenze: album spostati a mano tra musica e audiolibri, punto di ascolto di ogni libro, velocità. */
-class Prefs(context: Context) {
-    private val sp = context.getSharedPreferences("dmusic", Context.MODE_PRIVATE)
+/**
+ * Preferenze: album spostati a mano tra musica e audiolibri, punto di ascolto di ogni libro, velocità.
+ * In modalità server stanno in un file a parte e ogni modifica va anche in coda per il server
+ * (stesse chiavi della PWA; gli insiemi come array JSON, la velocità come testo).
+ */
+class Prefs(context: Context, name: String = "dmusic", private val server: Server? = null) {
+    private val sp = context.getSharedPreferences(name, Context.MODE_PRIVATE)
 
     val asBook: Set<String> get() = sp.getStringSet("asBook", emptySet())!!
     val asMusic: Set<String> get() = sp.getStringSet("asMusic", emptySet())!!
 
-    fun moveToBooks(key: String) = sp.edit().putStringSet("asBook", asBook + key).putStringSet("asMusic", asMusic - key).apply()
-    fun moveToMusic(key: String) = sp.edit().putStringSet("asMusic", asMusic + key).putStringSet("asBook", asBook - key).apply()
+    fun moveToBooks(key: String) = setGroups(asBook + key, asMusic - key)
+    fun moveToMusic(key: String) = setGroups(asBook - key, asMusic + key)
+
+    private fun setGroups(books: Set<String>, music: Set<String>) {
+        sp.edit().putStringSet("asBook", books).putStringSet("asMusic", music).apply()
+        server?.queue("asBook", JSONArray(books.toList()).toString())
+        server?.queue("asMusic", JSONArray(music.toList()).toString())
+    }
 
     data class Spot(val chapter: Int, val positionMs: Long)
 
@@ -113,14 +156,45 @@ class Prefs(context: Context) {
         Spot(it[0].toInt(), it[1].toLong())
     }
 
-    fun saveSpot(bookKey: String, chapter: Int, positionMs: Long) =
+    fun saveSpot(bookKey: String, chapter: Int, positionMs: Long) {
+        // In pausa il punto non cambia: niente da riscrivere né da mandare al server.
+        if (lastBook == bookKey && sp.getString("spot_$bookKey", null) == "$chapter:$positionMs") return
         sp.edit().putString("spot_$bookKey", "$chapter:$positionMs").putString("lastBook", bookKey).apply()
+        server?.queue("spot_$bookKey", "$chapter:$positionMs")
+        server?.queue("lastBook", bookKey)
+    }
 
     val lastBook: String? get() = sp.getString("lastBook", null)
 
     var bookSpeed: Float
         get() = sp.getFloat("bookSpeed", 1f)
-        set(v) = sp.edit().putFloat("bookSpeed", v).apply()
+        set(v) {
+            sp.edit().putFloat("bookSpeed", v).apply()
+            server?.queue("bookSpeed", v.toString())
+        }
+
+    fun clear() = sp.edit().clear().commit()
+
+    /** Le preferenze arrivate dal server, tranne quelle [waiting] ancora da mandare. True se musica/libri sono cambiati. */
+    fun applyServer(prefs: JSONObject, waiting: Set<String>): Boolean {
+        fun set(key: String) = prefs.optString(key).takeIf { it.isNotEmpty() }
+            ?.let { s -> runCatching { JSONArray(s).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }.getOrNull() }
+            ?: emptySet()
+        val before = asBook to asMusic
+        val edit = sp.edit()
+        if ("asBook" !in waiting) edit.putStringSet("asBook", set("asBook"))
+        if ("asMusic" !in waiting) edit.putStringSet("asMusic", set("asMusic"))
+        for (key in prefs.keys()) {
+            if (key in waiting || prefs.isNull(key)) continue
+            val v = prefs.getString(key)
+            when {
+                key == "lastBook" || key.startsWith("spot_") -> edit.putString(key, v)
+                key == "bookSpeed" -> v.toFloatOrNull()?.let { edit.putFloat(key, it) }
+            }
+        }
+        edit.commit()
+        return before != (asBook to asMusic)
+    }
 }
 
 fun formatTime(ms: Long): String {

@@ -25,7 +25,13 @@ enum class Section { Music, Books }
 
 /** Stato dell'app: libreria, navigazione, lettore collegato al servizio e aggiornamenti. */
 class Hub(private val context: Context, private val scope: CoroutineScope) {
-    val prefs = Prefs(context)
+    val server = Server.get(context)
+    private val localPrefs = Prefs(context)
+    private val serverPrefs = Prefs(context, "dmusic_server", server)
+    /** In modalità server le preferenze sono quelle dell'account, sincronizzate con la PWA. */
+    val prefs: Prefs get() = if (server.config != null) serverPrefs else localPrefs
+    /** Album e libri in download per l'ascolto offline: chiave → avanzamento 0..1. */
+    var saving by mutableStateOf<Map<String, Float>>(emptyMap())
 
     var library by mutableStateOf(Library.Empty)
     var loaded by mutableStateOf(false)
@@ -51,6 +57,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     var sleepAt by mutableStateOf<Long?>(null)
     private var sleepJob: Job? = null
     private var lastSave = 0L
+    private var lastSend = 0L
 
     val currentTrack: Track? get() = current?.mediaId?.split('|')?.getOrNull(1)?.toLongOrNull()?.let { library.byId[it] }
     val isBook: Boolean get() = current?.mediaId?.startsWith("b|") == true
@@ -83,11 +90,76 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     }
 
     fun reload() = scope.launch {
-        library = runCatching { LibraryLoader.load(context, prefs) }.getOrDefault(Library.Empty)
+        if (server.config == null) {
+            show(runCatching { LibraryLoader.load(context, prefs) }.getOrDefault(Library.Empty))
+            return@launch
+        }
+        // Subito l'ultima copia salvata, poi quella del server.
+        if (!loaded) server.cached()?.optJSONArray("tracks")?.let { show(LibraryLoader.fromServer(it, prefs, server)) }
+        refresh(force = true)
+    }
+
+    /** Modalità server: manda le modifiche e riprende la libreria se è cambiata (ogni 30 secondi e da Info). */
+    suspend fun refresh(force: Boolean = false) {
+        if (server.config == null) return
+        try {
+            val tracks = server.pull(prefs) ?: if (force || !loaded) server.cached()?.optJSONArray("tracks") else null
+            tracks?.let { show(LibraryLoader.fromServer(it, prefs, server)) }
+        } catch (e: ServerException) {
+            server.problem = e.message
+            // Offline: la copia salvata, con le modifiche fatte sul telefono.
+            if (force || !loaded) show(server.cached()?.optJSONArray("tracks")?.let { LibraryLoader.fromServer(it, prefs, server) } ?: Library.Empty)
+        }
+    }
+
+    private fun show(lib: Library) {
+        library = lib
         loaded = true
         // Le schede aperte puntano agli album appena ricaricati.
         openAlbum = openAlbum?.let { o -> library.albums.firstOrNull { it.key == o.key } }
         openBook = openBook?.let { o -> library.books.firstOrNull { it.key == o.key } }
+    }
+
+    suspend fun connectServer(url: String, username: String, password: String, invite: String?) {
+        server.connect(url, username, password, invite)
+        serverPrefs.clear()
+        switchedMode()
+    }
+
+    fun disconnectServer() = scope.launch {
+        server.disconnect()
+        switchedMode()
+        toast = "Di nuovo con la musica del telefono"
+    }
+
+    private fun switchedMode() {
+        controller?.run { stop(); clearMediaItems() }
+        openAlbum = null
+        openBook = null
+        loaded = false
+        library = Library.Empty
+        reload()
+    }
+
+    fun saveOffline(album: Album) {
+        if (album.key in saving) return
+        saving = saving + (album.key to 0f)
+        scope.launch {
+            try {
+                server.save(album.tracks) { p -> saving = saving + (album.key to p) }
+                toast = "«${album.title}» si ascolta anche offline"
+            } catch (e: ServerException) {
+                toast = e.message
+            }
+            saving = saving - album.key
+            refresh(force = true)
+        }
+    }
+
+    fun removeOffline(album: Album) {
+        server.remove(album.tracks)
+        toast = "«${album.title}» non è più salvato sul telefono"
+        scope.launch { refresh(force = true) }
     }
 
     private fun sync() {
@@ -114,9 +186,15 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
         val c = controller ?: return
         if (!isBook) return
         val now = SystemClock.elapsedRealtime()
-        if (!force && now - lastSave < 4000) return
+        // In pausa non si riscrive: il punto può essere arrivato nel frattempo dal server.
+        if (!force && (now - lastSave < 4000 || !c.isPlaying)) return
         lastSave = now
         currentAlbumKey?.let { prefs.saveSpot(it, c.currentMediaItemIndex, c.currentPosition) }
+        // Al server ogni 15 secondi, o subito a pausa e cambio capitolo.
+        if (server.config != null && (force || now - lastSend > 15_000)) {
+            lastSend = now
+            scope.launch { runCatching { server.flush() } }
+        }
     }
 
     private fun Track.toItem(book: Boolean): MediaItem = MediaItem.Builder()
@@ -144,11 +222,13 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
 
     fun playBook(book: Album, chapter: Int? = null) {
         val c = controller ?: return
-        if (chapter == null && currentAlbumKey == book.key && isBook) {
+        // Già nel lettore: riparte da lì, a meno che il punto non sia cambiato altrove (la PWA, in modalità server).
+        val moved = prefs.spot(book.key)?.let { it.chapter != c.currentMediaItemIndex || kotlin.math.abs(it.positionMs - c.currentPosition) > 10_000 } == true
+        if (chapter == null && currentAlbumKey == book.key && isBook && !moved) {
             c.play()
             return
         }
-        saveSpot(force = true)
+        if (currentAlbumKey != book.key) saveSpot(force = true)
         val spot = prefs.spot(book.key)
         val start = chapter ?: spot?.chapter ?: 0
         val pos = if (chapter == null || chapter == spot?.chapter) spot?.positionMs ?: 0L else 0L
@@ -164,7 +244,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     /** Punto e avanzamento complessivo (0..1) di un libro, anche se non è quello in riproduzione. */
     fun progress(book: Album): Pair<Int, Float> {
         val spot = prefs.spot(book.key) ?: return 0 to 0f
-        val live = isBook && currentAlbumKey == book.key
+        val live = isBook && currentAlbumKey == book.key && spot.chapter == index && kotlin.math.abs(spot.positionMs - position) <= 10_000
         val chapter = if (live) index else spot.chapter
         val pos = if (live) position else spot.positionMs
         val done = book.tracks.take(chapter).sumOf { it.durationMs } + pos

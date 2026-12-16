@@ -169,7 +169,8 @@ private object ArtCache {
         cache.get(track.id)?.let { return it }
         if (track.id in missing) return null
         val bmp = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (track.uri.scheme != "content") Server.get(context).cover(track.id)
+            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 context.contentResolver.loadThumbnail(track.uri, Size(600, 600), null)
             } else {
                 val art = ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), track.albumId)

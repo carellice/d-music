@@ -1,0 +1,79 @@
+/* Roboto, the default font of the Android app, as a variable font (weights 100–900). */
+@font-face {
+  font-family: 'Roboto';
+  src: url('/roboto.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  color-scheme: dark;
+  --ink: #0B0918;
+  --panel: #17132B;
+  --line: rgba(255, 255, 255, 0.122);
+  --text: #F5F2FF;
+  --muted: #9D97BA;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body, #root { height: 100%; background: var(--ink); overflow: hidden; overscroll-behavior: none; }
+
+body {
+  font-family: 'Roboto', system-ui, sans-serif;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  line-height: normal;
+}
+
+input { font: inherit; color: inherit; background: none; border: none; outline: none; user-select: text; -webkit-user-select: text; }
+input::-webkit-search-cancel-button { display: none; }
+
+/* Phone proportions on a computer. */
+.app { position: relative; height: 100%; max-width: 520px; margin: 0 auto; overflow: clip; }
+
+.fill { position: absolute; inset: 0; }
+.center { display: flex; align-items: center; justify-content: center; }
+.column { display: flex; flex-direction: column; }
+.row { display: flex; flex-direction: row; align-items: center; }
+.grow { flex: 1; min-width: 0; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clamp2 { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+.scroll { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+.hscroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
+.hscroll::-webkit-scrollbar { display: none; }
+
+.status-pad { padding-top: env(safe-area-inset-top); }
+.nav-pad { padding-bottom: env(safe-area-inset-bottom); }
+
+/* Type.kt: the six text styles of the app. */
+.t-hero { font-size: 34px; font-weight: 900; letter-spacing: -1px; color: var(--text); }
+.t-title { font-size: 22px; font-weight: 800; letter-spacing: -0.4px; color: var(--text); }
+.t-name { font-size: 16px; font-weight: 600; color: var(--text); }
+.t-body { font-size: 14px; font-weight: 400; color: var(--muted); }
+.t-small { font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0.3px; }
+.t-label { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: 1.6px; }
+
+/* Modifier.appear: the animation is set when the row reaches the screen (components/ui.tsx). */
+.appear { opacity: 0; transform: translateY(var(--rise)); }
+@keyframes appear {
+  from { opacity: 0; transform: translateY(var(--rise)); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Long lists: rows off screen cost nothing to draw. */
+.lazy-row { content-visibility: auto; contain-intrinsic-size: auto 66px; }
+
+.toast-anchor { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; z-index: 50; }
+
+/* Layers stacked over the screen let taps through where they draw nothing. */
+.layer { position: absolute; inset: 0; pointer-events: none; }
+.layer > * { pointer-events: auto; }
+
+[role='button']:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
