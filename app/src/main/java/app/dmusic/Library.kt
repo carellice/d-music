@@ -124,11 +124,14 @@ object LibraryLoader {
     }
 
     private fun group(tracks: List<Track>): List<Album> = tracks.groupBy { it.albumId }.map { (id, list) ->
-        val sorted = list.sortedWith(compareBy<Track> { it.number }.thenBy { it.path.lowercase() })
+        val sorted = list.sortedWith(compareBy<Track> { it.number }.thenBy { naturalKey(it.path) })
         val artist = sorted.groupingBy { it.artist }.eachCount().maxBy { it.value }.key
         Album(id.toString(), sorted.first().album, artist, sorted)
     }
 }
+
+/** "Part 2" prima di "Part 10": ogni numero nel testo diventa lungo 20 cifre, così l'ordine del testo è quello dei numeri. */
+internal fun naturalKey(s: String) = s.lowercase().replace(Regex("\\d+")) { it.value.trimStart('0').padStart(20, '0') }
 
 /**
  * Preferenze: album spostati a mano tra musica e audiolibri, punto di ascolto di ogni libro, velocità.

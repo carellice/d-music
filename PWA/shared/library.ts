@@ -33,6 +33,8 @@ export function isAutoBook(path: string, genre: string): boolean {
 
 // Kotlin's String.compareTo: UTF-16 code units, not the locale.
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+/** naturalKey in Library.kt: "Part 2" before "Part 10", every number padded to 20 digits. */
+export const naturalKey = (s: string) => s.toLowerCase().replace(/\d+/g, (d) => d.replace(/^0+/, '').padStart(20, '0'))
 const byTitle = <T extends { title: string }>(list: T[]) => [...list].sort((a, b) => cmp(a.title.toLowerCase(), b.title.toLowerCase()))
 
 function group(tracks: Track[]): Album[] {
@@ -43,7 +45,7 @@ function group(tracks: Track[]): Album[] {
     else byAlbum.set(t.albumId, [t])
   }
   return [...byAlbum].map(([id, list]) => {
-    const sorted = [...list].sort((a, b) => a.number - b.number || cmp(a.path.toLowerCase(), b.path.toLowerCase()))
+    const sorted = [...list].sort((a, b) => a.number - b.number || cmp(naturalKey(a.path), naturalKey(b.path)))
     const counts = new Map<string, number>()
     for (const t of sorted) counts.set(t.artist, (counts.get(t.artist) ?? 0) + 1)
     let artist = sorted[0].artist
