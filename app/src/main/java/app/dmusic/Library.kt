@@ -26,11 +26,28 @@ data class Track(
 /** Un album di musica o un audiolibro: i brani sono i capitoli, in ordine. */
 data class Album(val key: String, val title: String, val artist: String, val tracks: List<Track>) {
     val durationMs: Long get() = tracks.sumOf { it.durationMs }
-    val cover: Track get() = tracks.first()
+    val cover: Track? get() = tracks.firstOrNull()
+    /** Un album vero (chiave = id dell'album): solo questi si spostano tra musica e audiolibri o si salvano offline. */
+    val isAlbum: Boolean get() = key.toLongOrNull() != null
 }
 
 class Library(val songs: List<Track>, val albums: List<Album>, val books: List<Album>) {
     val byId: Map<Long, Track> = (songs + books.flatMap { it.tracks }).associateBy { it.id }
+
+    /** I brani di ogni artista, album per album. Sottotitolo: quanti brani. */
+    val artists: List<Album> by lazy {
+        songs.groupBy { it.artist }.map { (name, list) ->
+            Album("artist:$name", name, "${list.size} ${if (list.size == 1) "brano" else "brani"}", list.sortedWith(compareBy<Track> { it.album.lowercase() }.thenBy { it.number }.thenBy { naturalKey(it.path) }))
+        }.sortedBy { it.title.lowercase() }
+    }
+
+    /** I brani di ogni cartella del telefono (o del server), nell'ordine dei nomi dei file. Sottotitolo: la cartella sopra. */
+    val folders: List<Album> by lazy {
+        songs.groupBy { File(it.path).parent.orEmpty() }.map { (dir, list) ->
+            val f = File(dir)
+            Album("folder:$dir", f.name.ifBlank { "/" }, f.parent.orEmpty().removePrefix("/storage/emulated/0/"), list.sortedBy { naturalKey(it.path) })
+        }.sortedBy { it.title.lowercase() }
+    }
 
     companion object {
         val Empty = Library(emptyList(), emptyList(), emptyList())
@@ -176,6 +193,22 @@ class Prefs(context: Context, name: String = "dmusic", private val server: Serve
             server?.queue("bookSpeed", v.toString())
         }
 
+    /** Playlist: nome → id dei brani, in ordine. In JSON come la PWA salverebbe: [{"name":…, "ids":[…]}]. */
+    var playlists: List<Pair<String, List<Long>>>
+        get() = runCatching {
+            val a = JSONArray(sp.getString("playlists", "[]"))
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                val ids = o.getJSONArray("ids")
+                o.getString("name") to (0 until ids.length()).map { ids.getLong(it) }
+            }
+        }.getOrDefault(emptyList())
+        set(v) {
+            val json = JSONArray(v.map { (name, ids) -> JSONObject().put("name", name).put("ids", JSONArray(ids)) }).toString()
+            sp.edit().putString("playlists", json).apply()
+            server?.queue("playlists", json)
+        }
+
     fun clear() = sp.edit().clear().commit()
 
     /** Le preferenze arrivate dal server, tranne quelle [waiting] ancora da mandare. True se musica/libri sono cambiati. */
@@ -191,7 +224,7 @@ class Prefs(context: Context, name: String = "dmusic", private val server: Serve
             if (key in waiting || prefs.isNull(key)) continue
             val v = prefs.getString(key)
             when {
-                key == "lastBook" || key.startsWith("spot_") -> edit.putString(key, v)
+                key == "lastBook" || key == "playlists" || key.startsWith("spot_") -> edit.putString(key, v)
                 key == "bookSpeed" -> v.toFloatOrNull()?.let { edit.putFloat(key, it) }
             }
         }

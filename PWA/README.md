@@ -82,6 +82,8 @@ Nella PWA, Info → *Controlla aggiornamenti* ricarica l'app quando il server è
 - Notifica e comandi della schermata di blocco arrivano dal browser (Media Session): su iPhone alcuni
   comandi possono mancare.
 - Il timer di spegnimento funziona finché la pagina resta aperta in background.
+- Schede Artisti, Cartelle e Playlist, «Riproduci dopo» e la schermata della coda per ora ci sono solo
+  nell'app Android. Le playlist create lì in modalità server si salvano comunque nell'account.
 
 ## Sviluppo
 

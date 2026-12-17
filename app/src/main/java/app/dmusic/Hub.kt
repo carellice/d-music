@@ -23,6 +23,9 @@ import kotlinx.coroutines.launch
 
 enum class Section { Music, Books }
 
+/** Le schede della musica. */
+enum class MusicTab(val label: String) { Songs("Brani"), Artists("Artisti"), Albums("Album"), Folders("Cartelle"), Playlists("Playlist") }
+
 /** Stato dell'app: libreria, navigazione, lettore collegato al servizio e aggiornamenti. */
 /** Chiave di [Hub.saving] per «Scarica tutto»: non può coincidere con quella di un album. */
 const val ALL = "\u0000all"
@@ -39,7 +42,13 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     var library by mutableStateOf(Library.Empty)
     var loaded by mutableStateOf(false)
     var section by mutableStateOf(Section.Music)
+    var musicTab by mutableStateOf(MusicTab.Songs)
+    /** Album, artista, cartella o playlist aperti nella musica. */
     var openAlbum by mutableStateOf<Album?>(null)
+    /** Il brano tenuto premuto, con la playlist da cui viene (per «Togli dalla playlist»). */
+    var trackMenu by mutableStateOf<Pair<Track, String?>?>(null)
+    var queueOpen by mutableStateOf(false)
+    var playlists by mutableStateOf<List<Album>>(emptyList())
     var openBook by mutableStateOf<Album?>(null)
     var playerOpen by mutableStateOf(false)
     var infoOpen by mutableStateOf(false)
@@ -51,6 +60,10 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     var current by mutableStateOf<MediaItem?>(null)
     var index by mutableIntStateOf(0)
     var count by mutableIntStateOf(0)
+    /** La coda del lettore, nell'ordine in cui è stata messa. */
+    var queue by mutableStateOf<List<MediaItem>>(emptyList())
+    /** Gli indici di [queue] che suonano dopo il brano attuale, nell'ordine in cui suoneranno (anche col casuale). */
+    var upcoming by mutableStateOf<List<Int>>(emptyList())
     var position by mutableLongStateOf(0L)
     var duration by mutableLongStateOf(0L)
     var shuffle by mutableStateOf(false)
@@ -118,8 +131,9 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     private fun show(lib: Library) {
         library = lib
         loaded = true
+        loadPlaylists()
         // Le schede aperte puntano agli album appena ricaricati.
-        openAlbum = openAlbum?.let { o -> library.albums.firstOrNull { it.key == o.key } }
+        openAlbum = openAlbum?.let { group(it.key) }
         openBook = openBook?.let { o -> library.books.firstOrNull { it.key == o.key } }
     }
 
@@ -195,7 +209,96 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
         shuffle = c.shuffleModeEnabled
         repeat = c.repeatMode
         speed = c.playbackParameters.speed
+        queue = List(c.mediaItemCount) { c.getMediaItemAt(it) }
+        upcoming = buildList {
+            val t = c.currentTimeline
+            if (t.isEmpty) return@buildList
+            var i = t.getNextWindowIndex(c.currentMediaItemIndex, Player.REPEAT_MODE_OFF, c.shuffleModeEnabled)
+            while (i != androidx.media3.common.C.INDEX_UNSET) {
+                add(i)
+                i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, c.shuffleModeEnabled)
+            }
+        }
         tick()
+    }
+
+    fun trackOf(item: MediaItem): Track? = item.mediaId.split('|').getOrNull(1)?.toLongOrNull()?.let { library.byId[it] }
+
+    // ---------- Gruppi e playlist ----------
+
+    /** Album, artista, cartella o playlist con questa chiave, nella libreria attuale. */
+    fun group(key: String): Album? = when {
+        key.startsWith("artist:") -> library.artists.firstOrNull { it.key == key }
+        key.startsWith("folder:") -> library.folders.firstOrNull { it.key == key }
+        key.startsWith("pl:") -> playlists.firstOrNull { it.key == key }
+        else -> library.albums.firstOrNull { it.key == key }
+    }
+
+    private fun loadPlaylists() {
+        // Una playlist può essere vuota: la copertina la disegna Artwork dal nome.
+        playlists = prefs.playlists.map { (name, ids) ->
+            val tracks = ids.mapNotNull { library.byId[it] }
+            Album("pl:$name", name, "${tracks.size} ${if (tracks.size == 1) "brano" else "brani"}", tracks)
+        }
+        openAlbum = openAlbum?.let { o -> if (o.key.startsWith("pl:")) group(o.key) else o }
+    }
+
+    private fun editPlaylists(change: (MutableList<Pair<String, List<Long>>>) -> Unit) {
+        prefs.playlists = prefs.playlists.toMutableList().also(change)
+        loadPlaylists()
+        if (server.config != null) scope.launch { runCatching { server.flush() } }
+    }
+
+    /** Crea la playlist (se non c'è) e ci mette il brano. False se il nome è vuoto. */
+    fun addToPlaylist(name: String, track: Track?): Boolean {
+        val n = name.trim()
+        if (n.isEmpty()) return false
+        editPlaylists { list ->
+            val i = list.indexOfFirst { it.first.equals(n, ignoreCase = true) }
+            if (i < 0) list += n to listOfNotNull(track?.id)
+            else if (track != null) list[i] = list[i].first to (list[i].second + track.id)
+        }
+        toast = if (track == null) "Playlist «$n» creata" else "«${track.title}» è in «$n»"
+        return true
+    }
+
+    fun removeFromPlaylist(key: String, track: Track) = editPlaylists { list ->
+        val i = list.indexOfFirst { "pl:${it.first}" == key }
+        // Se il brano c'è due volte se ne toglie uno solo.
+        if (i >= 0) list[i] = list[i].first to (list[i].second.toMutableList().apply { remove(track.id) })
+    }
+
+    fun deletePlaylist(playlist: Album) {
+        editPlaylists { list -> list.removeAll { "pl:${it.first}" == playlist.key } }
+        openAlbum = null
+        toast = "Playlist «${playlist.title}» eliminata"
+    }
+
+    // ---------- Coda ----------
+
+    /** «Riproduci dopo»: subito dopo il brano attuale. Con un audiolibro o niente in coda, parte subito. */
+    fun playNext(track: Track) = enqueue(track, next = true)
+
+    fun addToQueue(track: Track) = enqueue(track, next = false)
+
+    private fun enqueue(track: Track, next: Boolean) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0 || isBook) {
+            playSongs(listOf(track), 0)
+            return
+        }
+        c.addMediaItem(if (next) c.currentMediaItemIndex + 1 else c.mediaItemCount, track.toItem(false))
+        toast = if (next) "«${track.title}» parte dopo" else "«${track.title}» è in coda"
+    }
+
+    fun playAt(index: Int) = controller?.run { seekTo(index, 0); play() }
+    fun removeAt(index: Int) = controller?.removeMediaItem(index)
+    fun move(from: Int, to: Int) = controller?.moveMediaItem(from, to)
+
+    /** Toglie tutto quello che viene dopo il brano attuale. */
+    fun clearUpcoming() = controller?.run {
+        if (shuffleModeEnabled) upcoming.sortedDescending().forEach { removeMediaItem(it) }
+        else removeMediaItems(currentMediaItemIndex + 1, mediaItemCount)
     }
 
     /** Chiamato di continuo mentre l'app è visibile: posizione e salvataggio del punto nei libri. */
@@ -237,6 +340,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
 
     fun playSongs(tracks: List<Track>, start: Int, shuffled: Boolean = false) {
         val c = controller ?: return
+        if (tracks.isEmpty()) return
         saveSpot(force = true)
         c.setMediaItems(tracks.map { it.toItem(false) }, start.coerceIn(0, tracks.lastIndex), 0L)
         c.shuffleModeEnabled = shuffled
@@ -291,6 +395,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
         sleepJob?.cancel()
         sleepAt = null
         playerOpen = false
+        queueOpen = false
         c.stop()
         c.clearMediaItems()
     }

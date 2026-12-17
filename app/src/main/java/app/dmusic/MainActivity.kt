@@ -116,14 +116,17 @@ private fun App(hub: Hub) {
             hub.refresh()
         }
     }
+    LaunchedEffect(hub.playerOpen) { if (!hub.playerOpen) hub.queueOpen = false }
     LaunchedEffect(hub.toast) {
         if (hub.toast != null) {
             delay(2200)
             hub.toast = null
         }
     }
-    BackHandler(hub.playerOpen || hub.infoOpen || hub.openAlbum != null || hub.openBook != null) {
+    BackHandler(hub.playerOpen || hub.infoOpen || hub.openAlbum != null || hub.openBook != null || hub.trackMenu != null || hub.queueOpen) {
         when {
+            hub.trackMenu != null -> hub.trackMenu = null
+            hub.queueOpen -> hub.queueOpen = false
             hub.infoOpen -> hub.infoOpen = false
             hub.playerOpen -> hub.playerOpen = false
             hub.section == Section.Music && hub.openAlbum != null -> hub.openAlbum = null
@@ -161,6 +164,8 @@ private fun App(hub: Hub) {
             enter = slideInVertically(spring(0.82f, Spring.StiffnessLow)) { it } + fadeIn(),
             exit = slideOutVertically(tween(320)) { it } + fadeOut(tween(320)),
         ) { FullPlayer(hub) }
+        AnimatedVisibility(hub.queueOpen && hub.playerOpen, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) { QueueSheet(hub) }
+        AnimatedVisibility(hub.trackMenu != null, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) { TrackMenu(hub) }
         AnimatedVisibility(hub.infoOpen, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) { InfoSheet(hub) }
         Toast(hub.toast, Modifier.align(Alignment.TopCenter))
     }

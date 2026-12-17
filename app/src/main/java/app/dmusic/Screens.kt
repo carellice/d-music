@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -70,7 +71,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -191,7 +197,7 @@ fun MusicScreen(hub: Hub) {
 
 @Composable
 private fun MusicHome(hub: Hub) {
-    val (a, b) = Palette.accents(Section.Music)
+    val (a, _) = Palette.accents(Section.Music)
     val lib = hub.library
     if (!hub.loaded) return Loading()
     if (lib.songs.isEmpty()) return EmptyState(
@@ -200,46 +206,118 @@ private fun MusicHome(hub: Hub) {
         "Copia la tua musica nella cartella Music del telefono: D Music la trova da sola.",
     )
     var query by rememberSaveable { mutableStateOf("") }
-    val songs = remember(lib, query) {
-        if (query.isBlank()) lib.songs
-        else lib.songs.filter { listOf(it.title, it.artist, it.album).any { s -> s.contains(query.trim(), ignoreCase = true) } }
+    val q = query.trim()
+    val tab = hub.musicTab
+    val songs = remember(lib, q) {
+        if (q.isEmpty()) lib.songs
+        else lib.songs.filter { listOf(it.title, it.artist, it.album).any { s -> s.contains(q, ignoreCase = true) } }
+    }
+    val groups = remember(lib, hub.playlists, tab, q) {
+        when (tab) {
+            MusicTab.Songs -> emptyList()
+            MusicTab.Artists -> lib.artists
+            MusicTab.Albums -> lib.albums
+            MusicTab.Folders -> lib.folders
+            MusicTab.Playlists -> hub.playlists
+        }.filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true) }
     }
     val playingId = hub.currentTrack?.id
     LazyColumn(contentPadding = PaddingValues(bottom = listBottom)) {
         item {
             Column(Modifier.padding(horizontal = 20.dp).padding(top = 22.dp)) {
                 Text("La tua musica", style = Type.hero)
-                Text("${lib.songs.size} brani · ${lib.albums.size} album", style = Type.body)
+                Text("${lib.songs.size} brani · ${lib.artists.size} artisti · ${lib.albums.size} album", style = Type.body)
                 Gap(h = 16.dp)
-                SearchField(query, "Cerca brani, artisti, album") { query = it }
-            }
-        }
-        if (query.isBlank() && lib.albums.size > 1) {
-            item {
-                Text("ALBUM", style = Type.label, modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 12.dp))
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(lib.albums, key = { _, it -> it.key }) { i, album ->
-                        Column(
-                            Modifier.width(140.dp).appear(i).bouncy(onLongPress = { hub.moveToBooks(album) }) { hub.openAlbum = album },
-                        ) {
-                            Artwork(album.cover, album.title, Modifier.size(140.dp), RoundedCornerShape(20.dp))
-                            Gap(h = 8.dp)
-                            Text(album.title, style = Type.name.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(album.artist, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
+                SearchField(query, "Cerca in ${tab.label.lowercase()}") { query = it }
             }
         }
         item {
-            Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("BRANI", style = Type.label, modifier = Modifier.weight(1f))
-                Chip("Casuale", true, a) { if (songs.isNotEmpty()) hub.playSongs(songs, Random.nextInt(songs.size), shuffled = true) }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(MusicTab.entries) { t -> Chip(t.label, t == tab, a) { hub.musicTab = t } }
             }
         }
-        itemsIndexed(songs, key = { _, it -> it.id }) { i, t ->
-            SongRow(t, i, t.id == playingId, hub.isPlaying, a) { hub.playSongs(songs, i) }
+        if (tab == MusicTab.Songs) {
+            item {
+                Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("BRANI", style = Type.label)
+                        Text("Scorri a destra: riproduci dopo · Tieni premuto: playlist e coda", style = Type.small)
+                    }
+                    Gap(w = 10.dp)
+                    Chip("Casuale", true, a) { if (songs.isNotEmpty()) hub.playSongs(songs, Random.nextInt(songs.size), shuffled = true) }
+                }
+            }
+            itemsIndexed(songs, key = { _, it -> it.id }) { i, t ->
+                SongRow(hub, t, i, t.id == playingId, a) { hub.playSongs(songs, i) }
+            }
+        } else {
+            if (tab == MusicTab.Playlists) item { NewPlaylistRow(hub, a) }
+            itemsIndexed(groups, key = { _, it -> it.key }) { i, g -> GroupRow(hub, g, i, tab) }
+            if (groups.isEmpty() && tab != MusicTab.Playlists) item {
+                Text("Niente da mostrare", style = Type.body, modifier = Modifier.padding(20.dp))
+            }
         }
+    }
+}
+
+/** Una riga di artista, album, cartella o playlist. */
+@Composable
+private fun GroupRow(hub: Hub, g: Album, index: Int, tab: MusicTab) {
+    val icon = when (tab) {
+        MusicTab.Artists -> Icons.Rounded.Person
+        MusicTab.Folders -> Icons.Rounded.Folder
+        MusicTab.Playlists -> Icons.AutoMirrored.Rounded.QueueMusic
+        else -> null
+    }
+    Row(
+        Modifier.appear(index).padding(horizontal = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .bouncy(onLongPress = if (g.isAlbum) ({ hub.moveToBooks(g) }) else null) { hub.openAlbum = g }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Artwork(g.tracks.firstOrNull(), g.title, Modifier.size(56.dp), if (tab == MusicTab.Artists) CircleShape else RoundedCornerShape(14.dp))
+            if (icon != null && g.tracks.isEmpty()) Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        }
+        Gap(w = 14.dp)
+        Column(Modifier.weight(1f)) {
+            Text(g.title, style = Type.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (tab == MusicTab.Albums) "${g.artist} · ${g.tracks.size} brani" else g.artist,
+                style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (icon != null) Icon(icon, null, tint = Palette.muted, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun NewPlaylistRow(hub: Hub, accent: Color) {
+    var name by rememberSaveable { mutableStateOf("") }
+    Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { NameField(name, "Nome della nuova playlist") { name = it } }
+        Gap(w = 10.dp)
+        Chip("Crea", name.isNotBlank(), accent) { if (hub.addToPlaylist(name, null)) name = "" }
+    }
+}
+
+@Composable
+private fun NameField(value: String, hint: String, onChange: (String) -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(14.dp)).background(Palette.panel.copy(alpha = 0.8f))
+            .border(1.dp, Palette.line, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (value.isEmpty()) Text(hint, style = Type.body)
+        BasicTextField(
+            value, onChange, singleLine = true,
+            textStyle = Type.name.copy(fontWeight = FontWeight.Normal),
+            cursorBrush = SolidColor(Palette.coral),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -268,21 +346,66 @@ fun SearchField(value: String, hint: String, onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun SongRow(t: Track, index: Int, current: Boolean, playing: Boolean, accent: Color, onClick: () -> Unit) {
+private fun SongRow(hub: Hub, t: Track, index: Int, current: Boolean, accent: Color, playlist: String? = null, onClick: () -> Unit) {
     val bg by androidx.compose.animation.animateColorAsState(if (current) accent.copy(alpha = 0.13f) else Color.Transparent, label = "row")
-    Row(
-        Modifier.appear(index).padding(horizontal = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg)
-            .bouncy(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Artwork(t, t.album, Modifier.size(50.dp), RoundedCornerShape(12.dp))
-        Gap(w = 14.dp)
-        Column(Modifier.weight(1f)) {
-            Text(t.title, style = Type.name.copy(color = if (current) accent else Palette.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(t.artist, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    SwipeToPlayNext(accent, { hub.playNext(t) }, Modifier.appear(index)) {
+        Row(
+            Modifier.padding(horizontal = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg)
+                .bouncy(onLongPress = { hub.trackMenu = t to playlist }, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Artwork(t, t.album, Modifier.size(50.dp), RoundedCornerShape(12.dp))
+            Gap(w = 14.dp)
+            Column(Modifier.weight(1f)) {
+                Text(t.title, style = Type.name.copy(color = if (current) accent else Palette.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(t.artist, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Gap(w = 10.dp)
+            if (current) EqBars(hub.isPlaying, accent) else Text(formatTime(t.durationMs), style = Type.small)
         }
-        Gap(w = 10.dp)
-        if (current) EqBars(playing, accent) else Text(formatTime(t.durationMs), style = Type.small)
+    }
+}
+
+/** Trascinando la riga verso destra compare «Riproduci dopo»; lasciata oltre la soglia, il brano va subito dopo quello attuale. */
+@Composable
+private fun SwipeToPlayNext(accent: Color, onSwipe: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val dx = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val swipe by rememberUpdatedState(onSwipe)
+    val limit = with(LocalDensity.current) { 96.dp.toPx() }
+    val past = dx.value >= limit
+    LaunchedEffect(past) { if (past) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+    Box(
+        modifier.pointerInput(Unit) {
+            detectHorizontalDragGestures(
+                onDragEnd = {
+                    if (dx.value >= limit) swipe()
+                    scope.launch { dx.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) }
+                },
+                onDragCancel = { scope.launch { dx.animateTo(0f) } },
+            ) { change, delta ->
+                change.consume()
+                // Oltre la soglia la riga frena, come un elastico.
+                val next = dx.value + if (dx.value > limit) delta * 0.3f else delta
+                scope.launch { dx.snapTo(next.coerceIn(0f, limit * 1.6f)) }
+            }
+        },
+    ) {
+        val p = (dx.value / limit).coerceIn(0f, 1f)
+        Row(
+            Modifier.matchParentSize().padding(horizontal = 10.dp).clip(RoundedCornerShape(16.dp))
+                .background(accent.copy(alpha = 0.22f * p)).padding(start = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Rounded.QueuePlayNext, "Riproduci dopo", tint = accent,
+                modifier = Modifier.size(24.dp).graphicsLayer { alpha = p; scaleX = 0.6f + 0.4f * p + if (past) 0.15f else 0f; scaleY = scaleX },
+            )
+            Gap(w = 10.dp)
+            Text("Riproduci dopo", style = Type.name.copy(color = accent), modifier = Modifier.graphicsLayer { alpha = p })
+        }
+        Box(Modifier.graphicsLayer { translationX = dx.value }) { content() }
     }
 }
 
@@ -293,6 +416,7 @@ fun AlbumDetail(hub: Hub, album: Album, book: Boolean) {
     val (a, b) = Palette.accents(if (book) Section.Books else Section.Music)
     val (sa, _) = remember(album.title) { seedColors(album.title) }
     val playingId = hub.currentTrack?.id
+    val playlist = album.key.takeIf { it.startsWith("pl:") }
     val (chapter, done) = if (book) hub.progress(album) else 0 to 0f
     val pop = remember { Animatable(0.7f) }
     LaunchedEffect(album.key) { pop.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow)) }
@@ -301,10 +425,17 @@ fun AlbumDetail(hub: Hub, album: Album, book: Boolean) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(Icons.Rounded.ArrowBack, "Indietro") { if (book) hub.openBook = null else hub.openAlbum = null }
                 Spacer(Modifier.weight(1f))
-                OfflineChip(hub, album, a)
-                Gap(w = 8.dp)
-                Chip(if (book) "Sposta nella musica" else "È un audiolibro", false, a) {
-                    if (book) hub.moveToMusic(album) else hub.moveToBooks(album)
+                if (album.isAlbum) {
+                    OfflineChip(hub, album, a)
+                    Gap(w = 8.dp)
+                    Chip(if (book) "Sposta nella musica" else "È un audiolibro", false, a) {
+                        if (book) hub.moveToMusic(album) else hub.moveToBooks(album)
+                    }
+                } else if (playlist != null) {
+                    var sure by remember(album.key) { mutableStateOf(false) }
+                    Chip(if (sure) "Tocca di nuovo per eliminare" else "Elimina playlist", sure, Palette.coral) {
+                        if (sure) hub.deletePlaylist(album) else sure = true
+                    }
                 }
             }
         }
@@ -322,10 +453,13 @@ fun AlbumDetail(hub: Hub, album: Album, book: Boolean) {
                 Gap(h = 22.dp)
                 Text(album.title, style = Type.hero.copy(fontSize = 28.sp, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Gap(h = 4.dp)
-                Text(album.artist, style = Type.name.copy(color = a))
-                Gap(h = 4.dp)
+                // Artisti e playlist hanno come sottotitolo il numero di brani, già scritto sotto.
+                if (album.isAlbum || album.key.startsWith("folder:")) {
+                    Text(album.artist, style = Type.name.copy(color = a))
+                    Gap(h = 4.dp)
+                }
                 Text(
-                    "${album.tracks.size} ${if (book) "capitoli" else "brani"} · ${formatLong(album.durationMs)}",
+                    "${album.tracks.size} ${if (book) "capitoli" else if (album.tracks.size == 1) "brano" else "brani"} · ${formatLong(album.durationMs)}",
                     style = Type.body,
                 )
                 if (book && done > 0f) {
@@ -353,17 +487,33 @@ fun AlbumDetail(hub: Hub, album: Album, book: Boolean) {
                             style = Type.name.copy(color = Color.White, fontWeight = FontWeight.Bold),
                         )
                     }
-                    if (!book) Chip("Casuale", false, a) { hub.playSongs(album.tracks, Random.nextInt(album.tracks.size), shuffled = true) }
+                    if (!book && album.tracks.isNotEmpty()) Chip("Casuale", false, a) { hub.playSongs(album.tracks, Random.nextInt(album.tracks.size), shuffled = true) }
                 }
                 Gap(h = 18.dp)
+                if (playlist != null && album.tracks.isEmpty()) {
+                    Text("Playlist vuota. Tieni premuto un brano e scegli «${album.title}» per aggiungerlo.", style = Type.body.copy(textAlign = TextAlign.Center))
+                }
             }
         }
-        itemsIndexed(album.tracks, key = { _, it -> it.id }) { i, t ->
-            val current = t.id == playingId
+        // In una playlist lo stesso brano può esserci due volte: la chiave è la posizione.
+        itemsIndexed(album.tracks, key = { i, it -> if (playlist != null) "$i" else it.id }) { i, t ->
+            if (book) TrackLine(hub, album, i, t, t.id == playingId, true, chapter, done, a, Modifier.appear(i))
+            else SwipeToPlayNext(a, { hub.playNext(t) }, Modifier.appear(i)) {
+                TrackLine(hub, album, i, t, t.id == playingId, false, chapter, done, a, Modifier, onLongPress = { hub.trackMenu = t to playlist })
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackLine(
+    hub: Hub, album: Album, i: Int, t: Track, current: Boolean, book: Boolean, chapter: Int, done: Float, a: Color,
+    modifier: Modifier, onLongPress: (() -> Unit)? = null,
+) {
             Row(
-                Modifier.appear(i).padding(horizontal = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                modifier.padding(horizontal = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
                     .background(if (current) a.copy(alpha = 0.13f) else Color.Transparent)
-                    .bouncy { if (book) hub.playBook(album, i) else hub.playSongs(album.tracks, i) }
+                    .bouncy(onLongPress = onLongPress) { if (book) hub.playBook(album, i) else hub.playSongs(album.tracks, i) }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -380,8 +530,6 @@ fun AlbumDetail(hub: Hub, album: Album, book: Boolean) {
                 }
                 Text(formatTime(t.durationMs), style = Type.small)
             }
-        }
-    }
 }
 
 // ---------- Audiolibri ----------
@@ -571,6 +719,7 @@ fun FullPlayer(hub: Hub) {
                     Text(if (book) "AUDIOLIBRO" else "IN RIPRODUZIONE", style = Type.label.copy(color = a))
                     Text(t?.album ?: "", style = Type.small.copy(color = Palette.text), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                if (!book) IconBtn(Icons.AutoMirrored.Rounded.QueueMusic, "Coda") { hub.queueOpen = true }
                 IconBtn(Icons.Rounded.Stop, if (book) "Ferma l'audiolibro" else "Ferma la musica") { hub.stop() }
             }
             // La copertina prende lo spazio che resta, così i comandi stanno sempre interi anche su schermi bassi.
@@ -736,6 +885,180 @@ private fun WaveSeek(position: Long, duration: Long, seed: String, playing: Bool
             else drawLine(Color.White.copy(alpha = 0.16f), Offset(x, mid - bh / 2), Offset(x, mid + bh / 2), w, StrokeCap.Round)
         }
         dragFrac?.let { drawCircle(Color.White, w * 1.4f, Offset(size.width * it, mid)) }
+    }
+}
+
+// ---------- Foglio dal basso: menu del brano e coda ----------
+
+@Composable
+private fun Sheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).pointerInput(Unit) { detectTapGestures { onDismiss() } }) {
+        Column(
+            modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(Palette.panel)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .navigationBarsPadding().padding(top = 12.dp),
+        ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 4.dp).clip(CircleShape).background(Palette.line))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun MenuLine(icon: ImageVector, text: String, tint: Color = Palette.text, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).bouncy(onClick = onClick).padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+        Gap(w = 16.dp)
+        Text(text, style = Type.name.copy(color = tint))
+    }
+}
+
+/** Tenendo premuto un brano: coda, playlist, album e artista. */
+@Composable
+fun TrackMenu(hub: Hub) {
+    val (t, fromPlaylist) = hub.trackMenu ?: return
+    val (a, _) = Palette.accents(Section.Music)
+    fun done() { hub.trackMenu = null }
+    var name by remember(t.id) { mutableStateOf("") }
+    Sheet(::done) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 16.dp)) {
+            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(t, t.album, Modifier.size(54.dp), RoundedCornerShape(14.dp))
+                Gap(w = 14.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(t.title, style = Type.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.artist, style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Gap(h = 10.dp)
+            MenuLine(Icons.Rounded.QueuePlayNext, "Riproduci dopo", a) { hub.playNext(t); done() }
+            MenuLine(Icons.Rounded.AddToQueue, "Aggiungi in coda") { hub.addToQueue(t); done() }
+            hub.group(t.albumId.toString())?.let { album ->
+                MenuLine(Icons.Rounded.Album, "Vai all'album") { hub.section = Section.Music; hub.openAlbum = album; hub.playerOpen = false; done() }
+            }
+            hub.group("artist:${t.artist}")?.let { artist ->
+                MenuLine(Icons.Rounded.Person, "Vai all'artista") { hub.section = Section.Music; hub.openAlbum = artist; hub.playerOpen = false; done() }
+            }
+            if (fromPlaylist != null) {
+                MenuLine(Icons.Rounded.RemoveCircleOutline, "Togli dalla playlist", Palette.coral) { hub.removeFromPlaylist(fromPlaylist, t); done() }
+            }
+            Text("AGGIUNGI A UNA PLAYLIST", style = Type.label, modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 10.dp))
+            if (hub.playlists.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    items(hub.playlists, key = { it.key }) { p -> Chip(p.title, false, a) { hub.addToPlaylist(p.title, t); done() } }
+                }
+                Gap(h = 10.dp)
+            }
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { NameField(name, "Nuova playlist") { name = it } }
+                Gap(w = 10.dp)
+                Chip("Crea", name.isNotBlank(), a) { if (hub.addToPlaylist(name, t)) done() }
+            }
+        }
+    }
+}
+
+/** La coda: brano attuale e quelli che seguono, da toccare, togliere e riordinare. */
+@Composable
+fun QueueSheet(hub: Hub) {
+    val (a, b) = Palette.accents(Section.Music)
+    val now = hub.queue.getOrNull(hub.index)?.let { hub.trackOf(it) }
+    val rowH = 66.dp
+    val rowPx = with(LocalDensity.current) { rowH.toPx() }
+    // Il riordino segue la coda com'è messa: con il casuale l'ordine di ascolto è un altro, quindi niente maniglie.
+    val canMove = !hub.shuffle
+    var dragFrom by remember { mutableStateOf<Int?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val up = hub.upcoming
+    val dragTo = dragFrom?.let { from -> (from + (dragY / rowPx).roundToInt()).coerceIn(0, up.lastIndex) }
+    Sheet({ hub.queueOpen = false }, Modifier.fillMaxHeight(0.86f)) {
+        Row(Modifier.padding(start = 24.dp, end = 16.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Coda", style = Type.hero.copy(fontSize = 26.sp))
+                Text(
+                    "${up.size} ${if (up.size == 1) "brano" else "brani"} a seguire · ${formatLong(up.sumOf { hub.trackOf(hub.queue[it])?.durationMs ?: 0L })}",
+                    style = Type.body,
+                )
+            }
+            if (up.isNotEmpty()) Chip("Svuota", false, Palette.coral) { hub.clearUpcoming() }
+        }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp)) {
+            if (now != null) item {
+                Text("IN RIPRODUZIONE", style = Type.label.copy(color = a), modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 6.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(a.copy(alpha = 0.13f)).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(now, now.album, Modifier.size(46.dp), RoundedCornerShape(12.dp))
+                    Gap(w = 14.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(now.title, style = Type.name.copy(color = a), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(now.artist, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    EqBars(hub.isPlaying, a)
+                }
+            }
+            item {
+                Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("A SEGUIRE", style = Type.label, modifier = Modifier.weight(1f))
+                    if (!canMove && up.size > 1) Text("Togli il casuale per riordinare", style = Type.small)
+                }
+                if (up.isEmpty()) Text(
+                    "Niente in coda. Scorri un brano a destra per farlo partire dopo questo.",
+                    style = Type.body, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+            itemsIndexed(up) { pos, qi ->
+                val t = hub.queue.getOrNull(qi)?.let { hub.trackOf(it) } ?: return@itemsIndexed
+                val from = dragFrom
+                val shift = when {
+                    from == null || dragTo == null || pos == from -> 0f
+                    pos in (from + 1)..dragTo -> -rowPx
+                    pos in dragTo until from -> rowPx
+                    else -> 0f
+                }
+                val shiftAnim by animateFloatAsState(shift, spring(stiffness = Spring.StiffnessMediumLow), label = "shift")
+                val dragging = pos == from
+                Row(
+                    Modifier.height(rowH).fillMaxWidth()
+                        .zIndex(if (dragging) 1f else 0f)
+                        .graphicsLayer { translationY = if (dragging) dragY else shiftAnim; scaleX = if (dragging) 1.03f else 1f; scaleY = scaleX }
+                        .clip(RoundedCornerShape(16.dp)).background(if (dragging) Palette.line else Color.Transparent)
+                        .bouncy { hub.playAt(qi) }.padding(start = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(t, t.album, Modifier.size(46.dp), RoundedCornerShape(12.dp))
+                    Gap(w = 14.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, style = Type.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(t.artist, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconBtn(Icons.Rounded.Close, "Togli dalla coda", Palette.muted, 40.dp) { hub.removeAt(qi) }
+                    if (canMove) {
+                        val position by rememberUpdatedState(pos)
+                        Box(
+                            Modifier.size(44.dp).pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragFrom = position; dragY = 0f },
+                                    onDragEnd = {
+                                        val f = dragFrom
+                                        val to = f?.let { (it + (dragY / rowPx).roundToInt()).coerceIn(0, hub.upcoming.lastIndex) }
+                                        if (f != null && to != null && to != f) hub.move(hub.upcoming[f], hub.upcoming[to])
+                                        dragFrom = null; dragY = 0f
+                                    },
+                                    onDragCancel = { dragFrom = null; dragY = 0f },
+                                ) { change, dy -> change.consume(); dragY += dy }
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.DragHandle, "Trascina per spostare", tint = Palette.muted) }
+                    }
+                }
+            }
+        }
     }
 }
 

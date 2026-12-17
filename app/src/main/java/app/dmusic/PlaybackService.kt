@@ -4,13 +4,16 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -41,7 +44,7 @@ class PlaybackService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, player)
+        session = MediaSession.Builder(this, QueuePlayer(player))
             .setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
                 // L'indirizzo del file non attraversa il controller: viaggia in requestMetadata e si rimette qui.
@@ -54,6 +57,34 @@ class PlaybackService : MediaSessionService() {
                 )
             })
             .build()
+    }
+
+    /**
+     * Con il casuale attivo ExoPlayer mette i brani aggiunti in un punto a caso del giro.
+     * Qui invece «Riproduci dopo» (subito dopo il brano attuale) suona davvero dopo, e «Aggiungi in coda» alla fine.
+     */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private class QueuePlayer(private val exo: ExoPlayer) : ForwardingPlayer(exo) {
+        override fun addMediaItem(index: Int, mediaItem: MediaItem) = addMediaItems(index, listOf(mediaItem))
+
+        override fun addMediaItems(index: Int, mediaItems: List<MediaItem>) {
+            val current = exo.currentMediaItemIndex
+            val next = index == current + 1
+            super.addMediaItems(index, mediaItems)
+            if (!exo.shuffleModeEnabled || exo.mediaItemCount == mediaItems.size) return
+            val t = exo.currentTimeline
+            val order = mutableListOf<Int>()
+            var i = t.getFirstWindowIndex(true)
+            while (i != C.INDEX_UNSET) {
+                order += i
+                i = t.getNextWindowIndex(i, Player.REPEAT_MODE_OFF, true)
+            }
+            val added = (index until index + mediaItems.size).toList()
+            order.removeAll(added)
+            val playing = exo.currentMediaItemIndex
+            order.addAll(if (next) order.indexOf(playing) + 1 else order.size, added)
+            exo.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
