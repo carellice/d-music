@@ -95,7 +95,7 @@ export const bumpLibrary = () => setMeta('libRevision', String(libraryRevision()
 // --- prefs -----------------------------------------------------------------------------------
 
 /** Keys the apps may write: the Android app's own SharedPreferences keys. */
-export const prefKey = /^(asBook|asMusic|lastBook|bookSpeed|spot_\d{1,16})$/
+export const prefKey = /^(asBook|asMusic|lastBook|bookSpeed|playlists|spot_\d{1,16})$/
 
 export function prefs(): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM prefs').all() as { key: string; value: string }[]

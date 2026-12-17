@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api } from './api.ts'
-import { buildLibrary, emptyLibrary, type Album, type Library, type Track } from '../../../shared/library.ts'
+import { buildLibrary, emptyLibrary, parsePlaylists, playlistsOf, type Album, type Library, type Track } from '../../../shared/library.ts'
 import type { Section } from './colors.ts'
 
 // The Hub of the Android app (Hub.kt) without the player: library, prefs, what is open on screen.
@@ -8,6 +8,9 @@ import type { Section } from './colors.ts'
 // device, so the app opens at once, also without connection.
 
 export type Session = { username: string; version: string }
+
+export type MusicTab = 'songs' | 'artists' | 'albums' | 'folders' | 'playlists'
+export const musicTabs: [MusicTab, string][] = [['songs', 'Brani'], ['artists', 'Artisti'], ['albums', 'Album'], ['folders', 'Cartelle'], ['playlists', 'Playlist']]
 
 type Store = {
   /** undefined while checking, null when nobody is logged in. */
@@ -22,7 +25,12 @@ type Store = {
   library: Library
   loaded: boolean
   section: Section
+  /** Album, artist, folder or playlist open in the music (by key). */
   openAlbum: string | null
+  musicTab: MusicTab
+  /** The song held down, with the playlist it was in (for «Togli dalla playlist»). */
+  trackMenu: { track: Track; playlist: string | null } | null
+  queueOpen: boolean
   openBook: string | null
   playerOpen: boolean
   infoOpen: boolean
@@ -65,6 +73,9 @@ let store: Store = {
   loaded: false,
   section: 'music',
   openAlbum: null,
+  musicTab: 'songs',
+  trackMenu: null,
+  queueOpen: false,
   openBook: null,
   playerOpen: false,
   infoOpen: false,
@@ -101,7 +112,7 @@ let outbox: Record<string, string | null> = {}
 function rebuild(tracks: Track[] | null, prefs: Record<string, string>) {
   const library = tracks ? buildLibrary(tracks, list(prefs.asBook), list(prefs.asMusic)) : emptyLibrary
   // The open album or book points to the freshly built one, or closes if it's gone.
-  const albumGone = store.openAlbum != null && !library.albums.some((a) => a.key === store.openAlbum)
+  const albumGone = store.openAlbum != null && groupIn(library, prefs, store.openAlbum) == null
   const bookGone = store.openBook != null && !library.books.some((a) => a.key === store.openBook)
   set({ tracks, prefs, library, ...(albumGone ? { openAlbum: null } : {}), ...(bookGone ? { openBook: null } : {}) })
 }
@@ -135,7 +146,7 @@ export function setPrefs(changes: Record<string, string | null>, send = true) {
   }
   outbox = { ...outbox, ...changes }
   write(outboxKey(user), JSON.stringify(outbox))
-  if ('asBook' in changes || 'asMusic' in changes) rebuild(store.tracks, prefs)
+  if ('asBook' in changes || 'asMusic' in changes || 'playlists' in changes) rebuild(store.tracks, prefs)
   else set({ prefs })
   saveCache()
   if (send) void flushPrefs()
@@ -222,11 +233,20 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // --- what is open (Hub fields), with the back gesture -------------------------------------------
 
-export const albumByKey = (key: string | null): Album | null => (key ? store.library.albums.find((a) => a.key === key) ?? null : null)
+function groupIn(library: Library, prefs: Record<string, string>, key: string): Album | null {
+  const list = key.startsWith('artist:') ? library.artists
+    : key.startsWith('folder:') ? library.folders
+    : key.startsWith('pl:') ? playlistsOf(prefs.playlists, library.byId)
+    : library.albums
+  return list.find((a) => a.key === key) ?? null
+}
+
+/** Album, artist, folder or playlist with this key (Hub.group). */
+export const albumByKey = (key: string | null): Album | null => (key ? groupIn(store.library, store.prefs, key) : null)
 export const bookByKey = (key: string | null): Album | null => (key ? store.library.books.find((a) => a.key === key) ?? null : null)
 
 /** Opens something that the back gesture closes: one browser history entry each. */
-export function open(patch: Partial<Pick<Store, 'openAlbum' | 'openBook' | 'playerOpen' | 'infoOpen'>>) {
+export function open(patch: Partial<Pick<Store, 'openAlbum' | 'openBook' | 'playerOpen' | 'infoOpen' | 'trackMenu' | 'queueOpen'>>) {
   history.pushState({ dmusic: true }, '')
   set(patch)
 }
@@ -251,7 +271,9 @@ window.addEventListener('popstate', () => {
     return
   }
   const s = store
-  if (s.infoOpen) set({ infoOpen: false })
+  if (s.trackMenu) set({ trackMenu: null })
+  else if (s.queueOpen) set({ queueOpen: false })
+  else if (s.infoOpen) set({ infoOpen: false })
   else if (s.playerOpen) set({ playerOpen: false })
   else if (s.section === 'music' && s.openAlbum != null) set({ openAlbum: null })
   else if (s.section === 'books' && s.openBook != null) set({ openBook: null })
@@ -284,4 +306,41 @@ export function moveToMusic(book: Album) {
   })
   if (wasOpen) dropEntry()
   toast(`«${book.title}» è tornato nella musica`)
+}
+
+// --- playlists (Hub.addToPlaylist / removeFromPlaylist / deletePlaylist) --------------------------
+
+function editPlaylists(change: (list: { name: string; ids: number[] }[]) => void) {
+  const list = parsePlaylists(store.prefs.playlists)
+  change(list)
+  setPrefs({ playlists: JSON.stringify(list) })
+}
+
+/** Creates the playlist if missing and adds the song. False when the name is empty. */
+export function addToPlaylist(name: string, track: Track | null): boolean {
+  const n = name.trim()
+  if (!n) return false
+  editPlaylists((list) => {
+    const p = list.find((x) => x.name.toLowerCase() === n.toLowerCase())
+    if (!p) list.push({ name: n, ids: track ? [track.id] : [] })
+    else if (track) p.ids.push(track.id)
+  })
+  toast(track ? `«${track.title}» è in «${n}»` : `Playlist «${n}» creata`)
+  return true
+}
+
+export function removeFromPlaylist(key: string, track: Track) {
+  editPlaylists((list) => {
+    const p = list.find((x) => `pl:${x.name}` === key)
+    // The same song can be there twice: only one goes.
+    const i = p ? p.ids.indexOf(track.id) : -1
+    if (p && i >= 0) p.ids.splice(i, 1)
+  })
+}
+
+export function deletePlaylist(playlist: Album) {
+  const wasOpen = store.openAlbum === playlist.key
+  editPlaylists((list) => list.splice(0, list.length, ...list.filter((x) => `pl:${x.name}` !== playlist.key)))
+  if (wasOpen) dropEntry()
+  toast(`Playlist «${playlist.title}» eliminata`)
 }

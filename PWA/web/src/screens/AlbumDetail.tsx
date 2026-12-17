@@ -1,10 +1,11 @@
-import { useEffect } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
 import { accents, alpha, Palette } from '../lib/colors.ts'
-import { back, moveToBooks, moveToMusic } from '../lib/store.ts'
+import { back, deletePlaylist, moveToBooks, moveToMusic } from '../lib/store.ts'
 import { currentTrack, playBook, playSongs, progress, usePlayer } from '../lib/player.ts'
 import { formatLong, formatTime } from '../../../shared/format.ts'
-import type { Album } from '../../../shared/library.ts'
+import { isAlbum, type Album } from '../../../shared/library.ts'
+import { openTrackMenu, SwipeToPlayNext } from './Queue.tsx'
 import { Artwork } from '../components/Artwork.tsx'
 import { Appear, Bouncy, Chip, EqBars, Gap, Icon, IconBtn, ProgressLine } from '../components/ui.tsx'
 import { Damping, spring, Stiffness } from '../components/motion.ts'
@@ -18,6 +19,8 @@ export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
   // progress() reads the live position of the book that is playing.
   usePlayer((p) => (p.isBook ? Math.floor(p.position / 1000) : 0))
   const [chapter, done] = book ? progress(album) : [0, 0]
+  const playlist = album.key.startsWith('pl:') ? album.key : null
+  const [sure, setSure] = useState(false)
   const pop = useMotionValue(0.7)
   const popAlpha = useTransform(pop, (v) => Math.min(Math.max((v - 0.7) / 0.3, 0), 1))
   useEffect(() => {
@@ -29,7 +32,8 @@ export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
       <div className="row" style={{ padding: '6px 10px' }}>
         <IconBtn icon="arrow_back" label="Indietro" onClick={back} />
         <div className="grow" />
-        <Chip text={book ? 'Sposta nella musica' : 'È un audiolibro'} active={false} color={a} onClick={() => (book ? moveToMusic(album) : moveToBooks(album))} />
+        {isAlbum(album) && <Chip text={book ? 'Sposta nella musica' : 'È un audiolibro'} active={false} color={a} onClick={() => (book ? moveToMusic(album) : moveToBooks(album))} />}
+        {playlist && <Chip text={sure ? 'Tocca di nuovo per eliminare' : 'Elimina playlist'} active={sure} color={Palette.coral} onClick={() => (sure ? deletePlaylist(album) : setSure(true))} />}
       </div>
       <div className="column" style={{ padding: '0 20px', alignItems: 'center', textAlign: 'center' }}>
         <motion.div style={{ marginTop: 8, width: 230, height: 230, scale: pop, opacity: popAlpha }}>
@@ -38,9 +42,14 @@ export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
         <Gap h={22} />
         <div className="t-hero clamp2" style={{ fontSize: 28 }}>{album.title}</div>
         <Gap h={4} />
-        <div className="t-name" style={{ color: a }}>{album.artist}</div>
-        <Gap h={4} />
-        <div className="t-body">{album.tracks.length} {book ? 'capitoli' : 'brani'} · {formatLong(album.durationMs)}</div>
+        {/* Artists and playlists have the song count as subtitle, already written below. */}
+        {(isAlbum(album) || album.key.startsWith('folder:')) && (
+          <>
+            <div className="t-name" style={{ color: a }}>{album.artist}</div>
+            <Gap h={4} />
+          </>
+        )}
+        <div className="t-body">{album.tracks.length} {book ? 'capitoli' : album.tracks.length === 1 ? 'brano' : 'brani'} · {formatLong(album.durationMs)}</div>
         {book && done > 0 && (
           <>
             <Gap h={16} />
@@ -60,16 +69,21 @@ export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
               </div>
             </Bouncy>
           </div>
-          {!book && <Chip text="Casuale" active={false} color={a} onClick={() => playSongs(album.tracks, Math.floor(Math.random() * album.tracks.length), true)} />}
+          {!book && album.tracks.length > 0 && <Chip text="Casuale" active={false} color={a} onClick={() => playSongs(album.tracks, Math.floor(Math.random() * album.tracks.length), true)} />}
         </div>
         <Gap h={18} />
+        {playlist && album.tracks.length === 0 && <div className="t-body">Playlist vuota. Tieni premuto un brano e scegli «{album.title}» per aggiungerlo.</div>}
       </div>
       {album.tracks.map((t, i) => {
         const current = t.id === playingId
+        // Music rows: swipe for «Riproduci dopo», hold for the menu. In a playlist the same song can be there twice.
+        const wrap = (row: ReactNode) => (book ? row : <SwipeToPlayNext track={t} accent={a}>{row}</SwipeToPlayNext>)
         return (
-          <Appear key={t.id} index={i} className="lazy-row" style={{ padding: '0 10px' }}>
+          <Appear key={playlist ? i : t.id} index={i} className="lazy-row">
+            {wrap(
+            <div style={{ padding: '0 10px' }}>
             <div style={{ borderRadius: 14, background: current ? alpha(a, 0.13) : 'transparent' }}>
-              <Bouncy onClick={() => (book ? playBook(album, i) : playSongs(album.tracks, i))} className="row" style={{ padding: '12px 14px' }}>
+              <Bouncy onClick={() => (book ? playBook(album, i) : playSongs(album.tracks, i))} onLongPress={book ? undefined : () => openTrackMenu(t, playlist)} className="row" style={{ padding: '12px 14px' }}>
                 <div className="row" style={{ width: 30, flexShrink: 0 }}>
                   {current ? <EqBars playing={isPlaying} color={a} />
                     : book && done > 0 && i < chapter ? <Icon name="check" size={18} color={a} />
@@ -82,6 +96,8 @@ export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
                 <div className="t-small">{formatTime(t.durationMs)}</div>
               </Bouncy>
             </div>
+            </div>,
+            )}
           </Appear>
         )
       })}

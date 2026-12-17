@@ -27,8 +27,10 @@ Native sources: `app/src/main/java/app/dmusic/` — `MainActivity.kt` (root, int
 | Intro (D draws itself, 1.5 s, fade out + scale 1.15) | app start | MainActivity.kt `Intro` | `screens/Intro.tsx` | done |
 | Welcome → **Login / registrazione** (same aurora amber/magenta, logo, gradient button) | not logged in | MainActivity.kt `Welcome` | `screens/Login.tsx` | done |
 | Header + update banner + section switch | always | Screens.kt `Header`, `UpdateBanner`, `SectionSwitch` | `screens/Chrome.tsx` | done |
-| Music home (hero, count, search, album row, songs, Casuale chip) | section Music | Screens.kt `MusicHome` | `screens/Music.tsx` | done |
+| Music home (hero, count, search, tabs Brani/Artisti/Album/Cartelle/Playlist, Casuale chip) | section Music | Screens.kt `MusicHome` | `screens/Music.tsx` | done |
 | Album detail (pop cover, play/shuffle, track list, move chip) | album tap | Screens.kt `AlbumDetail` | `screens/AlbumDetail.tsx` | done |
+| Swipe right «Riproduci dopo», long-press track menu (queue, playlists) | song row | Screens.kt `SwipeToPlayNext`, `TrackMenu` | `screens/Queue.tsx` | done |
+| Queue sheet (reorder, remove, clear) | player queue button | Screens.kt `QueueSheet` | `screens/Queue.tsx` | done |
 | Books home (hero, Continue card, 2-col grid with spine + progress) | section Books | Screens.kt `BooksHome`, `ContinueCard` | `screens/Books.tsx` | done |
 | Book detail (same as album, `book = true`) | book tap | Screens.kt `AlbumDetail` | `screens/AlbumDetail.tsx` | done |
 | Loading (logo pulsing 1400 ms reverse) / Empty states (floating icon 2200 ms) | no data | Screens.kt `Loading`, `EmptyState` | `components/ui.tsx` | done |

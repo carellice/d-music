@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { accents } from './lib/colors.ts'
 import { api, authEvents } from './lib/api.ts'
@@ -14,6 +14,7 @@ import { BooksScreen } from './screens/Books.tsx'
 import { MiniPlayer } from './screens/MiniPlayer.tsx'
 import { FullPlayer } from './screens/FullPlayer.tsx'
 import { InfoSheet } from './screens/InfoSheet.tsx'
+import { QueueSheet, TrackMenu } from './screens/Queue.tsx'
 import { Intro } from './screens/Intro.tsx'
 import { Login } from './screens/Login.tsx'
 
@@ -78,6 +79,8 @@ function Main() {
   const section = useStore((s) => s.section)
   const playerOpen = useStore((s) => s.playerOpen)
   const infoOpen = useStore((s) => s.infoOpen)
+  const queueOpen = useStore((s) => s.queueOpen && s.playerOpen)
+  const menuOpen = useStore((s) => s.trackMenu != null)
   const toast = useStore((s) => s.toast)
   const loaded = useStore((s) => s.loaded)
   const hasTrack = usePlayer((p) => p.items.length > 0)
@@ -159,7 +162,28 @@ function Main() {
           </motion.div>
         )}
       </AnimatePresence>
+      <Sheet on={queueOpen}><QueueSheet /></Sheet>
+      <Sheet on={menuOpen}><TrackMenu /></Sheet>
       <Toast text={toast} />
     </div>
+  )
+}
+
+/** A sheet that rises from the bottom, like the Info sheet. */
+function Sheet({ on, children }: { on: boolean; children: ReactNode }) {
+  return (
+    <AnimatePresence>
+      {on && (
+        <motion.div
+          key="sheet"
+          className="fill"
+          initial={{ y: '33.3%', opacity: 0 }}
+          animate={{ y: 0, opacity: 1, transition: enterDefault }}
+          exit={{ y: '33.3%', opacity: 0, transition: enterDefault }}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }

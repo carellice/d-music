@@ -18,9 +18,62 @@ export type Track = {
 /** A music album or an audiobook: the tracks are the chapters, in order. */
 export type Album = { key: string; title: string; artist: string; tracks: Track[]; durationMs: number }
 
-export type Library = { songs: Track[]; albums: Album[]; books: Album[]; byId: Map<number, Track> }
+export type Library = { songs: Track[]; albums: Album[]; books: Album[]; artists: Album[]; folders: Album[]; byId: Map<number, Track> }
 
-export const emptyLibrary: Library = { songs: [], albums: [], books: [], byId: new Map() }
+export const emptyLibrary: Library = { songs: [], albums: [], books: [], artists: [], folders: [], byId: new Map() }
+
+/** A real album (key = album id): only these move between music and books. Artists, folders and playlists have a prefix. */
+export const isAlbum = (a: Album) => /^\d+$/.test(a.key)
+
+const count = (n: number) => `${n} ${n === 1 ? 'brano' : 'brani'}`
+const toAlbum = (key: string, title: string, artist: string, tracks: Track[]): Album =>
+  ({ key, title, artist, tracks, durationMs: tracks.reduce((s, t) => s + t.durationMs, 0) })
+
+function bucket(tracks: Track[], keyOf: (t: Track) => string): Map<string, Track[]> {
+  const m = new Map<string, Track[]>()
+  for (const t of tracks) {
+    const k = keyOf(t)
+    const list = m.get(k)
+    if (list) list.push(t)
+    else m.set(k, [t])
+  }
+  return m
+}
+
+/** Library.artists: the songs of every artist, album by album. Subtitle: how many songs. */
+function artistsOf(songs: Track[]): Album[] {
+  return byTitle([...bucket(songs, (t) => t.artist)].map(([name, list]) => toAlbum(
+    `artist:${name}`, name, count(list.length),
+    [...list].sort((a, b) => cmp(a.album.toLowerCase(), b.album.toLowerCase()) || a.number - b.number || cmp(naturalKey(a.path), naturalKey(b.path))),
+  )))
+}
+
+/** Library.folders: the songs of every folder, by file name. Subtitle: the folder above. */
+function foldersOf(songs: Track[]): Album[] {
+  const parent = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), 0))
+  return byTitle([...bucket(songs, (t) => parent(t.path))].map(([dir, list]) => toAlbum(
+    `folder:${dir}`, dir.slice(dir.lastIndexOf('/') + 1) || '/', parent(dir) || '/',
+    [...list].sort((a, b) => cmp(naturalKey(a.path), naturalKey(b.path))),
+  )))
+}
+
+/** Prefs "playlists" (same JSON as the Android app): [{"name": …, "ids": […]}]. */
+export type PlaylistPref = { name: string; ids: number[] }
+
+export function parsePlaylists(raw: string | undefined): PlaylistPref[] {
+  try {
+    const v = JSON.parse(raw ?? '[]')
+    return Array.isArray(v) ? v.filter((p) => typeof p?.name === 'string' && Array.isArray(p.ids)) : []
+  } catch { return [] }
+}
+
+/** Playlists as albums ("pl:" + name), with the songs still in the library. */
+export function playlistsOf(raw: string | undefined, byId: Map<number, Track>): Album[] {
+  return parsePlaylists(raw).map((p) => {
+    const tracks = p.ids.map((id) => byId.get(id)).filter((t): t is Track => t != null)
+    return toAlbum(`pl:${p.name}`, p.name, count(tracks.length), tracks)
+  })
+}
 
 export const bookPath = /audio ?books?|audiolibr|h[öo]rb[üu]ch|livres? audio/i
 export const skipPath = /\/(whatsapp|telegram|recordings|call|voice ?recorder|registrazioni)\//i
@@ -71,6 +124,8 @@ export function buildLibrary(tracks: Track[], asBook: string[], asMusic: string[
     songs: byTitle(songs),
     albums: byTitle(group(songs)),
     books: byTitle(group(books)),
+    artists: artistsOf(songs),
+    folders: foldersOf(songs),
     byId: new Map([...songs, ...books].map((t) => [t.id, t])),
   }
 }

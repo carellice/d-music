@@ -213,6 +213,56 @@ export function previous() {
   else seekTo(0)
 }
 
+// --- queue (Hub.playNext / addToQueue / the queue screen) ---------------------------------------
+// [order] is the play order, also with shuffle: what is added or moved goes exactly where the user put it.
+
+/** «Riproduci dopo»: right after the current song. With a book or nothing loaded, it starts at once. */
+export function playNext(t: Track) { enqueue(t, true) }
+
+export function addToQueue(t: Track) { enqueue(t, false) }
+
+function enqueue(t: Track, next: boolean) {
+  if (!state.items.length || state.isBook) {
+    playSongs([t], 0)
+    return
+  }
+  const items = [...state.items, t]
+  const order = [...state.order]
+  order.splice(next ? state.pos + 1 : order.length, 0, items.length - 1)
+  set({ items, order })
+  saveQueue()
+  toast(next ? `«${t.title}» parte dopo` : `«${t.title}» è in coda`)
+}
+
+/** Plays the song at [pos] of the play order. */
+export function playAt(pos: number) {
+  if (pos >= 0 && pos < state.order.length) go(pos)
+}
+
+/** Takes the song at [pos] of the play order out of the queue (never the current one). */
+export function removeAt(pos: number) {
+  if (pos === state.pos || pos < 0 || pos >= state.order.length) return
+  const idx = state.order[pos]
+  const items = state.items.filter((_, i) => i !== idx)
+  const order = state.order.filter((_, i) => i !== pos).map((i) => (i > idx ? i - 1 : i))
+  set({ items, order, pos: pos < state.pos ? state.pos - 1 : state.pos })
+  saveQueue()
+}
+
+/** The songs after the current one, in a new order (indexes of [items], as the queue screen drags them). */
+export function setUpcoming(upcoming: number[]) {
+  set({ order: [...state.order.slice(0, state.pos + 1), ...upcoming] })
+  saveQueue()
+}
+
+/** Everything after the current song goes. */
+export function clearUpcoming() {
+  const keep = state.order.slice(0, state.pos + 1)
+  const items = keep.map((i) => state.items[i])
+  set({ items, order: items.map((_, i) => i), pos: state.pos })
+  saveQueue()
+}
+
 export function seekTo(ms: number) {
   audio.currentTime = Math.max(0, ms / 1000)
   set({ position: ms })
