@@ -11,6 +11,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -21,6 +25,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -221,16 +226,31 @@ class Server private constructor(context: Context) {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
-    /** Scarica i brani (e la copertina) di un album o libro; [progress] va da 0 a 1. */
+    /**
+     * Scarica i brani (e le copertine) dati; [progress] va da 0 a 1. Più brani insieme per andare veloci;
+     * quelli già sul telefono si saltano, così un download interrotto riparte da dove era arrivato.
+     */
     suspend fun save(tracks: List<Track>, progress: (Float) -> Unit) = withContext(Dispatchers.IO) {
         val c = config ?: return@withContext
-        tracks.forEachIndexed { i, t ->
-            val file = File(offlineDir, t.id.toString())
-            if (!file.exists()) download(c, "/api/stream/${t.id}", file)
-            runCatching { download(c, "/api/cover/${t.id}", File(offlineDir, "${t.id}.jpg")) }
-            withContext(Dispatchers.Main) {
-                saved = saved + t.id
-                progress((i + 1f) / tracks.size)
+        val todo = tracks.filter { it.id !in saved || !File(offlineDir, it.id.toString()).exists() }
+        if (todo.isEmpty()) return@withContext withContext(Dispatchers.Main) { progress(1f) }
+        val done = AtomicInteger(tracks.size - todo.size)
+        val gate = Semaphore(PARALLEL)
+        coroutineScope {
+            todo.forEach { t ->
+                launch {
+                    gate.withPermit {
+                        val file = File(offlineDir, t.id.toString())
+                        if (!file.exists()) download(c, "/api/stream/${t.id}", file)
+                        val cover = File(offlineDir, "${t.id}.jpg")
+                        if (!cover.exists()) runCatching { download(c, "/api/cover/${t.id}", cover) }
+                    }
+                    val n = done.incrementAndGet()
+                    withContext(Dispatchers.Main) {
+                        saved = saved + t.id
+                        progress(n.toFloat() / tracks.size)
+                    }
+                }
             }
         }
     }
@@ -246,7 +266,7 @@ class Server private constructor(context: Context) {
             val code = conn.responseCode
             if (code !in 200..299) throw ServerException(errorOf(conn, code), code)
             val temp = File(target.parentFile, target.name + ".part")
-            conn.inputStream.use { input -> temp.outputStream().use { input.copyTo(it) } }
+            conn.inputStream.use { input -> temp.outputStream().use { input.copyTo(it, 64 * 1024) } }
             temp.renameTo(target)
         } catch (e: IOException) {
             throw unreachable(e)
@@ -313,6 +333,8 @@ class Server private constructor(context: Context) {
         private const val KEY_URL = "url"
         private const val KEY_USER = "username"
         private const val KEY_TOKEN = "token"
+        /** Download in parallelo: abbastanza da riempire la rete di casa senza soffocare il server. */
+        private const val PARALLEL = 4
 
         @Volatile private var instance: Server? = null
         fun get(context: Context): Server = instance ?: synchronized(this) {

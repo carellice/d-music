@@ -24,6 +24,9 @@ import kotlinx.coroutines.launch
 enum class Section { Music, Books }
 
 /** Stato dell'app: libreria, navigazione, lettore collegato al servizio e aggiornamenti. */
+/** Chiave di [Hub.saving] per «Scarica tutto»: non può coincidere con quella di un album. */
+const val ALL = "\u0000all"
+
 class Hub(private val context: Context, private val scope: CoroutineScope) {
     val server = Server.get(context)
     private val localPrefs = Prefs(context)
@@ -152,6 +155,27 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
                 toast = e.message
             }
             saving = saving - album.key
+            refresh(force = true)
+        }
+    }
+
+    /** Tutta la musica e tutti gli audiolibri del server, in un colpo solo. */
+    val allTracks: List<Track> get() = library.byId.values.toList()
+
+    // shortcut: il download vive nello scope dell'Activity come «Salva offline»; se Android la chiude si ferma, e al nuovo tocco riparte dai brani mancanti.
+    fun saveAll() {
+        if (ALL in saving) return
+        val tracks = allTracks
+        if (tracks.isEmpty()) return
+        saving = saving + (ALL to 0f)
+        scope.launch {
+            try {
+                server.save(tracks) { p -> saving = saving + (ALL to p) }
+                toast = "Musica e audiolibri si ascoltano anche offline"
+            } catch (e: ServerException) {
+                toast = e.message
+            }
+            saving = saving - ALL
             refresh(force = true)
         }
     }

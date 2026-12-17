@@ -37,10 +37,12 @@ fun ServerSection(hub: Hub) {
             Gap(h = 4.dp)
             Text(
                 server.problem?.let { "$it. Intanto usi la copia sul telefono e i brani salvati offline." }
-                    ?: "Musica e audiolibri arrivano dal server. In un album o libro tocca «Salva offline» per ascoltarlo senza rete.",
+                    ?: "Musica e audiolibri arrivano dal server. «Scarica tutto» li porta sul telefono per ascoltarli senza rete; in un album o libro, «Salva offline» scarica solo quello.",
                 style = Type.small.copy(color = if (server.problem != null) Palette.amber else Palette.muted),
             )
             Gap(h = 12.dp)
+            DownloadAll(hub)
+            Gap(h = 8.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Aggiorna ora", false, Palette.teal) { scope.launch { hub.refresh(force = true) } }
                 Chip("Usa la musica del telefono", false, Palette.coral) { hub.disconnectServer() }
@@ -125,6 +127,22 @@ private fun Field(value: String, hint: String, type: KeyboardType = KeyboardType
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+/** «Scarica tutto»: musica e audiolibri del server sul telefono, per ascoltarli senza rete. */
+@Composable
+private fun DownloadAll(hub: Hub) {
+    val tracks = hub.allTracks
+    if (tracks.isEmpty()) return
+    val progress = hub.saving[ALL]
+    val missing = tracks.count { it.id !in hub.server.saved }
+    val text = when {
+        progress != null -> "Scarico tutto… ${(progress * 100).toInt()}%"
+        missing == 0 -> "Tutto offline ✓"
+        missing == tracks.size -> "Scarica tutto (${tracks.size} brani)"
+        else -> "Scarica il resto ($missing brani)"
+    }
+    Chip(text, missing == 0 || progress != null, Palette.magenta) { if (progress == null && missing > 0) hub.saveAll() }
 }
 
 /** Nel dettaglio di album e libro, in modalità server: salva sul telefono o toglie. */
