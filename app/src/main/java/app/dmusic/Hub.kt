@@ -3,6 +3,7 @@ package app.dmusic
 import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
+import androidx.core.os.bundleOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +70,8 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     var shuffle by mutableStateOf(false)
     var repeat by mutableIntStateOf(Player.REPEAT_MODE_OFF)
     var speed by mutableFloatStateOf(1f)
+    /** Audio boost in uso (1 = 100%): per la musica sempre 1, per i libri quello scelto. */
+    var boost by mutableFloatStateOf(1f)
     /** Quando scatta il timer di spegnimento (tempo di SystemClock.elapsedRealtime), null se spento. */
     var sleepAt by mutableStateOf<Long?>(null)
     private var sleepJob: Job? = null
@@ -95,6 +98,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
             controller = c
             c.addListener(listener)
             sync()
+            if (isBook) applyBoost(prefs.bookBoost)
         }, ContextCompat.getMainExecutor(context))
     }
 
@@ -345,6 +349,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
         c.setMediaItems(tracks.map { it.toItem(false) }, start.coerceIn(0, tracks.lastIndex), 0L)
         c.shuffleModeEnabled = shuffled
         c.setPlaybackParameters(PlaybackParameters(1f))
+        applyBoost(1f)
         c.prepare()
         c.play()
     }
@@ -365,6 +370,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
         c.shuffleModeEnabled = false
         c.repeatMode = Player.REPEAT_MODE_OFF
         c.setPlaybackParameters(PlaybackParameters(prefs.bookSpeed))
+        applyBoost(prefs.bookBoost)
         c.prepare()
         c.play()
         prefs.saveSpot(book.key, start, pos)
@@ -418,6 +424,18 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
         val nextSpeed = steps.firstOrNull { it > speed + 0.01f } ?: steps.first()
         controller?.setPlaybackParameters(PlaybackParameters(nextSpeed))
         if (isBook) prefs.bookSpeed = nextSpeed
+    }
+
+    private fun applyBoost(gain: Float) {
+        boost = gain
+        controller?.sendCustomCommand(PlaybackService.BOOST, bundleOf(PlaybackService.GAIN to gain))
+    }
+
+    /** Volume degli audiolibri: 100% → 150% → 200% → 100%. */
+    fun cycleBoost() {
+        val next = listOf(1f, 1.5f, 2f).firstOrNull { it > boost + 0.01f } ?: 1f
+        prefs.bookBoost = next
+        if (isBook) applyBoost(next)
     }
 
     // shortcut: il timer vive nello scope dell'Activity, se Android la distrugge in background il timer si perde; passare al servizio se capita.

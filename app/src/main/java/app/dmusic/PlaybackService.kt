@@ -2,12 +2,15 @@ package app.dmusic
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.audiofx.LoudnessEnhancer
+import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
@@ -16,12 +19,18 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlin.math.log10
+import kotlin.math.roundToInt
 
 /** Il lettore vive qui: continua a suonare con lo schermo spento, con notifica e comandi delle cuffie. */
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    /** Audio boost degli audiolibri: alza il volume oltre il 100% sulla sessione audio del lettore. */
+    private var enhancer: LoudnessEnhancer? = null
 
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -40,6 +49,9 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        val audioSession = Util.generateAudioSessionIdV21(this)
+        player.audioSessionId = audioSession
+        enhancer = runCatching { LoudnessEnhancer(audioSession) }.getOrNull()
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -47,6 +59,26 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, QueuePlayer(player))
             .setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
+                override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo) =
+                    MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                        .setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(BOOST).build())
+                        .build()
+
+                override fun onCustomCommand(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    customCommand: SessionCommand,
+                    args: Bundle,
+                ): ListenableFuture<SessionResult> {
+                    if (customCommand.customAction != BOOST.customAction) return super.onCustomCommand(session, controller, customCommand, args)
+                    val gain = args.getFloat(GAIN, 1f).coerceIn(1f, 2f)
+                    enhancer?.run {
+                        setTargetGain((2000 * log10(gain)).roundToInt()) // millibel: 150% ≈ +3,5 dB, 200% ≈ +6 dB
+                        enabled = gain > 1f
+                    }
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+
                 // L'indirizzo del file non attraversa il controller: viaggia in requestMetadata e si rimette qui.
                 override fun onAddMediaItems(
                     mediaSession: MediaSession,
@@ -87,6 +119,12 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    companion object {
+        /** Comando dell'app: argomento [GAIN] da 1 (100%) a 2 (200%). */
+        val BOOST = SessionCommand("app.dmusic.BOOST", Bundle.EMPTY)
+        const val GAIN = "gain"
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -95,6 +133,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        enhancer?.release()
+        enhancer = null
         session?.run {
             player.release()
             release()

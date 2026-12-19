@@ -193,6 +193,11 @@ class Prefs(context: Context, name: String = "dmusic", private val server: Serve
             server?.queue("bookSpeed", v.toString())
         }
 
+    /** Audio boost degli audiolibri (1 = 100%, fino a 2 = 200%). Solo su questo telefono: la PWA non lo usa. */
+    var bookBoost: Float
+        get() = sp.getFloat("bookBoost", 1f)
+        set(v) = sp.edit().putFloat("bookBoost", v).apply()
+
     /** Playlist: nome → id dei brani, in ordine. In JSON come la PWA salverebbe: [{"name":…, "ids":[…]}]. */
     var playlists: List<Pair<String, List<Long>>>
         get() = runCatching {

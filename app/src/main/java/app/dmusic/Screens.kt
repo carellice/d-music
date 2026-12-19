@@ -768,6 +768,7 @@ fun FullPlayer(hub: Hub) {
             Gap(h = 20.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (book || hub.speed != 1f) Chip("%.2f".format(hub.speed).trimEnd('0').trimEnd(',', '.').replace(".", ",") + "×", hub.speed != 1f, a) { hub.cycleSpeed() }
+                if (book) Chip("Volume ${(hub.boost * 100).roundToInt()}%", hub.boost > 1f, a) { hub.cycleBoost() }
                 SleepChip(hub, a)
             }
             Gap(h = 18.dp)
