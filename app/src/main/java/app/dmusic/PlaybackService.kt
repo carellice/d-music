@@ -29,6 +29,14 @@ import kotlin.math.roundToInt
 /** Il lettore vive qui: continua a suonare con lo schermo spento, con notifica e comandi delle cuffie. */
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var bookFocus: BookFocus? = null
+    // ExoPlayer also pauses on unplug. Cancel any pending narration restart
+    // when the player was already paused for a navigation prompt.
+    private val unplug = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            if (intent.action == android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY) bookFocus?.cancelResume()
+        }
+    }
     /** Audio boost degli audiolibri: alza il volume oltre il 100% sulla sessione audio del lettore. */
     private var enhancer: LoudnessEnhancer? = null
 
@@ -56,7 +64,14 @@ class PlaybackService : MediaSessionService() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, QueuePlayer(player))
+        val focus = BookFocus(this, player)
+        bookFocus = focus
+        player.addListener(focus)
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, unplug, android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        session = MediaSession.Builder(this, QueuePlayer(player, focus))
             .setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
                 override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo) =
@@ -96,7 +111,15 @@ class PlaybackService : MediaSessionService() {
      * Qui invece «Riproduci dopo» (subito dopo il brano attuale) suona davvero dopo, e «Aggiungi in coda» alla fine.
      */
     @androidx.annotation.OptIn(UnstableApi::class)
-    private class QueuePlayer(private val exo: ExoPlayer) : ForwardingPlayer(exo) {
+    private class QueuePlayer(private val exo: ExoPlayer, private val focus: BookFocus) : ForwardingPlayer(exo) {
+        override fun pause() { focus.cancel(); super.pause() }
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+            if (!playWhenReady) focus.cancel()
+            super.setPlayWhenReady(playWhenReady)
+        }
+        override fun stop() { focus.cancel(); super.stop() }
+        override fun release() { focus.cancel(); super.release() }
+
         override fun addMediaItem(index: Int, mediaItem: MediaItem) = addMediaItems(index, listOf(mediaItem))
 
         override fun addMediaItems(index: Int, mediaItems: List<MediaItem>) {
@@ -133,6 +156,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(unplug)
+        bookFocus = null
         enhancer?.release()
         enhancer = null
         session?.run {
