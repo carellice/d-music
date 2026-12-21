@@ -54,6 +54,37 @@ export const currentIndex = (s: PlayerState = state) => s.order[s.pos] ?? 0
 const audio = new Audio()
 audio.preload = 'auto'
 
+// AudioSession is optional. Do not treat focus/visibility changes as audio interruptions.
+const session = (navigator as Navigator & { audioSession?: EventTarget & { state: string; type: string } }).audioSession
+let interrupted: string | null = null
+
+function pauseByChoice() {
+  interrupted = null
+  audio.pause()
+}
+
+if (session) {
+  try { session.type = 'playback' } catch { /* browser manages its own audio policy */ }
+  session.addEventListener('statechange', () => {
+    if (session.state === 'interrupted') {
+      if (state.isBook && !audio.ended && (!audio.paused || state.isPlaying)) {
+        interrupted = audio.src
+        saveSpot(true)
+        saveQueue()
+        // Some browsers already suspend the element and resume it themselves.
+        if (!audio.paused) audio.pause()
+      }
+      return
+    }
+    const source = interrupted
+    interrupted = null
+    if (session.state !== 'active' || !source || source !== audio.src || !state.isBook || audio.ended) return
+    if (audio.paused) void audio.play().catch(() => {
+      if (audio.src === source && audio.paused) set({ isPlaying: false })
+    })
+  })
+}
+
 // --- spots of the books (Hub.saveSpot) ---------------------------------------------------------
 
 let lastSave = 0
@@ -101,6 +132,7 @@ export function restoreQueue() {
 function load(positionMs: number, play = false) {
   const t = currentTrack()
   if (!t) return
+  interrupted = null
   audio.src = `/api/stream/${t.id}`
   audio.playbackRate = state.speed
   audio.defaultPlaybackRate = state.speed
@@ -138,7 +170,8 @@ export function playSongs(tracks: Track[], start: number, shuffled = false) {
 
 export function playBook(book: Album, chapter?: number) {
   if (chapter == null && state.albumKey === book.key && state.isBook) {
-    void audio.play()
+    interrupted = null
+    void audio.play().catch(() => set({ isPlaying: false }))
     return
   }
   saveSpot(true)
@@ -164,7 +197,8 @@ let ended = false
 
 export function toggle() {
   if (!state.items.length) return
-  if (!audio.paused) audio.pause()
+  interrupted = null
+  if (!audio.paused) pauseByChoice()
   else {
     if (ended) {
       ended = false
@@ -182,7 +216,7 @@ export function stop() {
   saveSpot(true)
   if (sleepTimer) clearTimeout(sleepTimer)
   set({ items: [], order: [], pos: 0, isBook: false, albumKey: null, isPlaying: false, position: 0, duration: 0, sleepAt: null })
-  audio.pause()
+  pauseByChoice()
   audio.removeAttribute('src')
   audio.load()
   write(queueKey(), null)
@@ -319,7 +353,7 @@ export function cycleSleep() {
   set({ sleepAt: Date.now() + minutes * 60000 })
   toast(`Mi fermo tra ${minutes} minuti`)
   sleepTimer = setTimeout(() => {
-    audio.pause()
+    pauseByChoice()
     set({ sleepAt: null })
   }, minutes * 60000)
 }
@@ -337,6 +371,7 @@ audio.addEventListener('loadedmetadata', () => {
   if (Number.isFinite(audio.duration) && audio.duration > 0) set({ duration: audio.duration * 1000 })
 })
 audio.addEventListener('ended', () => {
+  interrupted = null
   if (state.repeat === 'one') {
     audio.currentTime = 0
     void audio.play()
@@ -350,6 +385,7 @@ audio.addEventListener('ended', () => {
   }
 })
 audio.addEventListener('error', () => {
+  interrupted = null
   if (state.items.length && audio.src) {
     set({ isPlaying: false })
     toast(navigator.onLine ? 'Non riesco a leggere questo brano' : 'Senza connessione: il brano arriva dal server')
@@ -399,8 +435,8 @@ if ('mediaSession' in navigator) {
   const on = (action: MediaSessionAction, handler: MediaSessionActionHandler) => {
     try { ms.setActionHandler(action, handler) } catch { /* action not supported */ }
   }
-  on('play', () => toggle())
-  on('pause', () => audio.pause())
+  on('play', () => { if (audio.paused) toggle() })
+  on('pause', pauseByChoice)
   on('previoustrack', () => previous())
   on('nexttrack', () => next())
   on('seekbackward', (d) => skip(-(d.seekOffset ?? (state.isBook ? 30 : 10)) * 1000))
@@ -410,7 +446,8 @@ if ('mediaSession' in navigator) {
 
 /** After logout: nothing plays for the next account. */
 export function stopAll() {
-  audio.pause()
+  if (sleepTimer) clearTimeout(sleepTimer)
+  pauseByChoice()
   audio.removeAttribute('src')
   set({ items: [], order: [], pos: 0, isPlaying: false, albumKey: null, sleepAt: null })
 }

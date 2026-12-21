@@ -4,6 +4,10 @@ La stessa D Music dell'app Android, nel browser: stessi colori, animazioni e tes
 audiolibri stanno sul tuo server di casa (CasaOS, Docker) e si ascoltano in streaming da telefono e
 computer. Si installa come app dal browser.
 
+## Interruzioni durante gli audiolibri
+
+D Music 1.6 salva la posizione quando il browser segnala un’interruzione audio. Alla riattivazione della sessione riprende lo stesso capitolo se non hai premuto pausa, cambiato brano o raggiunto il timer. La disponibilità dipende dal browser e dal sistema. Le notifiche e il navigatore che abbassano soltanto il volume possono non generare un evento.
+
 ## Installazione
 
 Sul server CasaOS (via SSH o dal terminale di CasaOS):
