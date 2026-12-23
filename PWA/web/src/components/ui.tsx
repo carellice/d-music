@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { animate, AnimatePresence, motion, useMotionValue, type MotionStyle } from 'framer-motion'
 import { uiIcons } from '../lib/icons.gen.ts'
-import { alpha, Palette } from '../lib/colors.ts'
-import { Logo } from './Logo.tsx'
-import { useClock } from './clock.ts'
-import { cssSpring, Damping, enterDefault, pingPong, PX, spring, Stiffness, tween } from './motion.ts'
+import { alpha, DF } from '../lib/colors.ts'
+import { useStore } from '../lib/store.ts'
+import { still, useClock } from './clock.ts'
+import { ease, enterDefault, pingPong, spring, tween } from './motion.ts'
 
 export type IconName = keyof typeof uiIcons
 
@@ -18,11 +18,8 @@ export function Icon({ name, size = 24, color, style }: { name: IconName; size?:
 /** Compose's default long press timeout. */
 const LONG_PRESS_MS = 400
 
-/**
- * Modifier.bouncy (Ui.kt): shrinks to 0.94 under the finger and comes back with a bounce,
- * spring(MediumBouncy, Medium). Optional long press, like detectTapGestures.
- */
-export function Bouncy({ onClick, onLongPress, children, className, style, label, disabled }: {
+/** Modifier.bouncy (Ui.kt): shrinks to [press] under the finger and comes back with a bounce. Optional long press. */
+export function Bouncy({ onClick, onLongPress, children, className, style, label, disabled, press = 0.94 }: {
   onClick: () => void
   onLongPress?: () => void
   children?: ReactNode
@@ -30,6 +27,7 @@ export function Bouncy({ onClick, onLongPress, children, className, style, label
   style?: MotionStyle
   label?: string
   disabled?: boolean
+  press?: number
 }) {
   const [pressed, setPressed] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -47,8 +45,8 @@ export function Bouncy({ onClick, onLongPress, children, className, style, label
       aria-label={label}
       className={className}
       style={{ cursor: 'pointer', ...style }}
-      animate={{ scale: pressed ? 0.94 : 1 }}
-      transition={spring(Damping.MediumBouncy, Stiffness.Medium)}
+      animate={{ scale: pressed ? press : 1 }}
+      transition={pressed ? spring(1, 900) : spring(0.42, 380)}
       onPointerDown={(e) => {
         // The innermost pressable takes the touch, like Compose consumes it.
         e.stopPropagation()
@@ -88,55 +86,75 @@ export function Bouncy({ onClick, onLongPress, children, className, style, label
   )
 }
 
-export function IconBtn({ icon, label, color = Palette.text, size = 44, onClick }: { icon: IconName; label: string; color?: string; size?: number; onClick: () => void }) {
+/** Sets the accent of chips, buttons and pills inside (styles.css). */
+const withAccent = (accent?: string) => (accent ? { ['--accent' as string]: accent } : {})
+
+export function IconBtn({ icon, label, color = DF.text, size = 44, onClick }: { icon: IconName; label: string; color?: string; size?: number; onClick: () => void }) {
   return (
-    <Bouncy onClick={onClick} label={label} className="center" style={{ width: size, height: size, borderRadius: '50%', flexShrink: 0 }}>
+    <Bouncy onClick={onClick} label={label} press={0.92} className="center" style={{ width: size, height: size, borderRadius: '50%', flexShrink: 0 }}>
       <Icon name={icon} size={size * 0.56} color={color} />
     </Bouncy>
   )
 }
 
-export function Chip({ text, active, color, onClick }: { text: string; active: boolean; color: string; onClick: () => void }) {
-  // clip.background.bouncy.padding: the background stays still, the text shrinks.
+export function Chip({ text, active, icon, accent, onClick }: { text: string; active: boolean; icon?: IconName; accent?: string; onClick: () => void }) {
   return (
-    <motion.div
-      initial={false}
-      animate={{ backgroundColor: active ? alpha(color, 0.22) : Palette.line }}
-      transition={spring()}
-      style={{ borderRadius: 999, flexShrink: 0, overflow: 'hidden' }}
-    >
-      <Bouncy onClick={onClick} className="t-small" style={{ padding: '8px 14px', fontWeight: 700, color: active ? color : Palette.text, whiteSpace: 'nowrap' }}>
-        {text}
-      </Bouncy>
-    </motion.div>
+    <Bouncy onClick={onClick} press={0.92} className={`chip t-label-l ${active ? 'on' : ''}`} style={withAccent(accent)}>
+      {icon && <Icon name={icon} size={16} />}
+      {text}
+    </Bouncy>
   )
 }
 
-export function ProgressLine({ value, a, b, style }: { value: number; a: string; b: string; style?: CSSProperties }) {
+export function GoldButton({ text, icon, filled = true, dense, accent, style, onClick }: {
+  text: string; icon?: IconName; filled?: boolean; dense?: boolean; accent?: string; style?: MotionStyle; onClick: () => void
+}) {
   return (
-    <div style={{ width: '100%', height: 4, borderRadius: 2, background: Palette.line, overflow: 'hidden', ...style }}>
-      <div style={{ width: `${Math.min(Math.max(value, 0), 1) * 100}%`, height: 4, borderRadius: 2, background: `linear-gradient(90deg, ${a}, ${b})` }} />
+    <Bouncy onClick={onClick} press={0.95} className={`btn ${filled ? '' : 'ghost'} ${dense ? 'small' : ''}`} style={{ ...withAccent(accent), ...style }}>
+      {icon && <Icon name={icon} size={20} />}
+      {text}
+    </Bouncy>
+  )
+}
+
+export const Pill = ({ text, accent }: { text: string; accent?: string }) => <div className="pill t-label-s" style={withAccent(accent)}>{text}</div>
+
+export function SectionHeader({ title, subtitle, children }: { title: string; subtitle?: string; children?: ReactNode }) {
+  return (
+    <div className="row" style={{ gap: 12, textAlign: 'left' }}>
+      <div className="grow">
+        <div className="t-headline-s">{title}</div>
+        {subtitle && <div className="t-body-m">{subtitle}</div>}
+      </div>
+      {children}
     </div>
   )
 }
 
-/**
- * Round play/pause button with the section gradient (Ui.kt PlayButton). The native "glow" is a radial
- * gradient whose default radius is half the button, so it stays hidden under the button: not drawn here.
- */
-export function PlayButton({ playing, a, b, size, onClick }: { playing: boolean; a: string; b: string; size: number; onClick: () => void }) {
+export function ProgressLine({ value, accent = DF.primary, style }: { value: number; accent?: string; style?: CSSProperties }) {
   return (
-    <Bouncy onClick={onClick} label={playing ? 'Pausa' : 'Riproduci'} className="center" style={{ width: size, height: size, position: 'relative', flexShrink: 0 }}>
-      <div className="fill" style={{ borderRadius: '50%', background: `linear-gradient(135deg, ${a}, ${b})` }} />
+    <div style={{ width: '100%', height: 4, borderRadius: 2, background: 'var(--surface-higher)', overflow: 'hidden', ...style }}>
+      <div style={{ width: `${Math.min(Math.max(value, 0), 1) * 100}%`, height: 4, borderRadius: 2, background: accent }} />
+    </div>
+  )
+}
+
+/** Round play/pause button, full of accent, with a ring that breathes while it plays (Ui.kt PlayButton). */
+export function PlayButton({ playing, accent = DF.primary, size, onClick }: { playing: boolean; accent?: string; size: number; onClick: () => void }) {
+  const breath = pingPong(useClock(playing), 3200, 0, 1)
+  return (
+    <Bouncy onClick={onClick} press={0.92} label={playing ? 'Pausa' : 'Riproduci'} className="center" style={{ width: size, height: size, position: 'relative', flexShrink: 0 }}>
+      {playing && <div className="fill" style={{ borderRadius: '50%', background: alpha(accent, 0.1 + 0.14 * breath), transform: `scale(${1.1 + 0.1 * breath})` }} />}
+      <div className="fill" style={{ borderRadius: '50%', background: `linear-gradient(135deg, ${accent}, color-mix(in srgb, ${accent} 65%, ${DF.primaryStrong}))` }} />
       <AnimatePresence initial={false}>
         <motion.div
           key={playing ? 'pause' : 'play'}
           className="fill center"
           initial={{ scale: 0.4, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1, transition: { scale: spring(Damping.MediumBouncy), opacity: enterDefault } }}
+          animate={{ scale: 1, opacity: 1, transition: { scale: spring(0.42, 380), opacity: enterDefault } }}
           exit={{ scale: 0.4, opacity: 0, transition: enterDefault }}
         >
-          <Icon name={playing ? 'pause' : 'play_arrow'} size={size * 0.48} color="#fff" />
+          <Icon name={playing ? 'pause' : 'play_arrow'} size={size * 0.5} color={DF.onPrimary} />
         </motion.div>
       </AnimatePresence>
     </Bouncy>
@@ -167,7 +185,6 @@ export function EqBars({ playing, color }: { playing: boolean; color: string }) 
   )
 }
 
-const appearSpring = cssSpring(Damping.LowBouncy, Stiffness.Low)
 const seen = new WeakSet<Element>()
 let observer: IntersectionObserver | null = null
 
@@ -178,29 +195,64 @@ function appearObserver() {
       const el = e.target as HTMLElement
       observer!.unobserve(el)
       seen.add(el)
-      el.style.animation = `appear ${appearSpring.ms}ms ${appearSpring.easing} ${el.dataset.delay ?? 0}ms both`
+      el.style.animation = `appear 620ms var(--ease-letter) ${el.dataset.delay ?? 0}ms both`
     }
   })
   return observer
 }
 
-/**
- * Modifier.appear: rows come in one after the other from below, when they first reach the screen
- * (the lazy lists of Compose create them at that moment).
- */
+/** Modifier.reveal: the first rows come in one after the other from below, when they first reach the screen. */
 export function Appear({ index, children, className, style }: { index: number; children: ReactNode; className?: string; style?: CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null)
+  const animated = index <= 14 && !still
   useEffect(() => {
     const el = ref.current!
-    if (seen.has(el)) return
+    if (!animated || seen.has(el)) return
     const o = appearObserver()
     o.observe(el)
     return () => o.unobserve(el)
-  }, [])
+  }, [animated])
   return (
-    <div ref={ref} data-delay={index < 14 ? index * 35 : 0} className={'appear ' + (className ?? '')} style={{ ['--rise' as string]: `${60 * PX}px`, ...style }}>
+    <div ref={ref} data-delay={Math.min(index, 10) * 55} className={`${animated ? 'appear' : ''} ${className ?? ''}`} style={style}>
       {children}
     </div>
+  )
+}
+
+const headlinesSeen = new Set<string>()
+
+/** Page title: the words rise one at a time, then the golden one gets its hand-drawn underline (Ui.kt AnimatedHeadline). */
+export function AnimatedHeadline({ text, gold }: { text: string; gold: string }) {
+  const go = useStore((s) => s.splashDone)
+  const [known] = useState(() => headlinesSeen.has(text))
+  useEffect(() => { if (go) headlinesSeen.add(text) }, [go, text])
+  const words = text.split(' ')
+  return (
+    <h1 className="t-display-m" aria-label={text} style={{ display: 'flex', flexWrap: 'wrap', columnGap: '.24em', perspective: 600 }}>
+      {words.map((word, i) => (
+        <motion.span
+          key={i}
+          aria-hidden
+          initial={known ? false : { opacity: 0, y: 28, rotateX: -50 }}
+          animate={go || known ? { opacity: 1, y: 0, rotateX: 0 } : undefined}
+          transition={{ ...spring(0.62, 260), delay: still ? 0 : i * 0.07 }}
+          style={{ position: 'relative', color: word === gold ? DF.primary : DF.text }}
+        >
+          {word}
+          {word === gold && (
+            <motion.svg
+              viewBox="0 0 100 10" preserveAspectRatio="none"
+              initial={known ? false : { clipPath: 'inset(-6px 102% -6px -2%)' }}
+              animate={go || known ? { clipPath: 'inset(-6px -2% -6px -2%)' } : undefined}
+              transition={tween(700, ease.reveal, words.length * 70 + 250)}
+              style={{ position: 'absolute', left: 0, bottom: -7, width: '96%', height: 10, overflow: 'visible' }}
+            >
+              <path d="M0 6 C 14 10, 30 9, 45 5 S 78 0, 100 4" fill="none" stroke={DF.primaryStrong} strokeWidth={3.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            </motion.svg>
+          )}
+        </motion.span>
+      ))}
+    </h1>
   )
 }
 
@@ -244,11 +296,13 @@ export function Marquee({ children, className, style }: { children: string; clas
   )
 }
 
+/** Placeholders with a sheen while the library loads. */
 export function Loading() {
-  const t = useClock()
   return (
-    <div className="fill center">
-      <Logo progress={pingPong(t, 1400, 0, 1)} size={70} />
+    <div className="column" style={{ padding: '0 20px', gap: 12 }} aria-label="Caricamento">
+      <div className="shimmer" style={{ width: '70%', height: 40, borderRadius: 14 }} />
+      <div className="shimmer" style={{ height: 52, borderRadius: 16 }} />
+      {[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="shimmer" style={{ height: 66, borderRadius: 20 }} />)}
     </div>
   )
 }
@@ -256,37 +310,34 @@ export function Loading() {
 export function EmptyState({ icon, title, text, children }: { icon: IconName; title: string; text: string; children?: ReactNode }) {
   const t = useClock()
   return (
-    <div className="fill center column" style={{ padding: 36, textAlign: 'center' }}>
-      <div className="center" style={{
-        width: 96, height: 96, borderRadius: 30, background: Palette.panel, border: `1px solid ${Palette.line}`,
-        transform: `translateY(${pingPong(t, 2200, -8, 8) * PX}px)`,
-      }}>
-        <Icon name={icon} size={44} color={Palette.muted} />
+    <div className="center column grow" style={{ padding: '0 36px 110px', textAlign: 'center' }}>
+      <div className="center card" style={{ width: 96, height: 96, transform: `translateY(${pingPong(t, 3200, -4, 4)}px)` }}>
+        <Icon name={icon} size={44} color={DF.primary} />
       </div>
       <div style={{ height: 22 }} />
-      <div className="t-title">{title}</div>
+      <div className="t-headline-s">{title}</div>
       <div style={{ height: 8 }} />
-      <div className="t-body">{text}</div>
+      <div className="t-body-m">{text}</div>
       {children}
     </div>
   )
 }
 
-export function Toast({ text }: { text: string | null }) {
+export function Toast({ text, bottom }: { text: string | null; bottom: number }) {
   const last = useRef('')
   if (text != null) last.current = text
   return (
-    <div className="toast-anchor">
+    <div className="toast-anchor" role="status" style={{ padding: `0 20px calc(env(safe-area-inset-bottom) + ${bottom}px)` }}>
       <AnimatePresence>
         {text != null && (
           <motion.div
-            className="t-name status-pad"
-            initial={{ y: '-100%', opacity: 0 }}
-            animate={{ y: 0, opacity: 1, transition: enterDefault }}
-            exit={{ y: '-100%', opacity: 0, transition: enterDefault }}
-            style={{ paddingTop: 'calc(env(safe-area-inset-top) + 10px)' }}
+            className="t-label-l"
+            initial={{ y: 60, opacity: 0 }}
+            animate={{ y: 0, opacity: 1, transition: { y: spring(0.42, 380), opacity: enterDefault } }}
+            exit={{ y: 60, opacity: 0, transition: enterDefault }}
+            style={{ background: 'var(--surface-higher)', border: '1px solid var(--line-strong)', borderRadius: 18, padding: '12px 18px', textAlign: 'center' }}
           >
-            <div style={{ fontSize: 14, background: Palette.panel, border: `1px solid ${Palette.line}`, borderRadius: 999, padding: '10px 18px' }}>{last.current}</div>
+            {last.current}
           </motion.div>
         )}
       </AnimatePresence>
@@ -294,26 +345,33 @@ export function Toast({ text }: { text: string | null }) {
   )
 }
 
-export function SearchField({ value, hint, onChange }: { value: string; hint: string; onChange: (v: string) => void }) {
+/** Text field: golden border on focus; with [icon] it is a search field and the X empties it. */
+export function Field({ value, onChange, placeholder, type = 'text', autoComplete = 'off', icon, onDone }: {
+  value: string; onChange: (v: string) => void; placeholder: string; type?: string; autoComplete?: string; icon?: IconName; onDone?: () => void
+}) {
   return (
-    <div className="row" style={{ height: 50, borderRadius: 16, background: alpha(Palette.panel, 0.8), border: `1px solid ${Palette.line}`, padding: '0 14px' }}>
-      <Icon name="search" color={Palette.muted} />
-      <div style={{ width: 10 }} />
-      <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
-        {value === '' && <div className="t-body" style={{ position: 'absolute', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none', whiteSpace: 'nowrap' }}>{hint}</div>}
-        <input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="t-name"
-          style={{ fontWeight: 400, width: '100%', caretColor: Palette.coral }}
-          enterKeyHint="search"
-          aria-label={hint}
-        />
-      </div>
+    <div className="field">
+      {icon && <Icon name={icon} size={22} />}
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || !onDone) return
+          e.preventDefault()
+          onDone()
+        }}
+        placeholder={placeholder}
+        aria-label={placeholder}
+        type={type}
+        autoComplete={autoComplete}
+        autoCapitalize="none"
+        spellCheck={false}
+        enterKeyHint={icon ? 'search' : 'done'}
+      />
       <AnimatePresence>
-        {value !== '' && (
-          <motion.div initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0, opacity: 0 }} transition={enterDefault}>
-            <IconBtn icon="close" label="Cancella" color={Palette.muted} size={34} onClick={() => onChange('')} />
+        {icon && value !== '' && (
+          <motion.div initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0, opacity: 0 }} transition={enterDefault} style={{ marginRight: -8 }}>
+            <IconBtn icon="close" label="Cancella" color={DF.muted} size={40} onClick={() => onChange('')} />
           </motion.div>
         )}
       </AnimatePresence>

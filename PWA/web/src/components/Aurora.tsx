@@ -1,59 +1,58 @@
 import { useEffect, useRef } from 'react'
-import { fromOklab, Palette, toOklab } from '../lib/colors.ts'
-import { onFrame } from './clock.ts'
-import { easeFastOutSlowIn } from './motion.ts'
+import { DF } from '../lib/colors.ts'
+import { onFrame, still } from './clock.ts'
 
-/** Living background: three nebulas that move slowly and change color with the section (Ui.kt Aurora). */
-export function Aurora({ a, b }: { a: string; b: string }) {
+const noise = (i: number) => {
+  const v = Math.sin(i * 12.9898) * 43758.547
+  return v - Math.floor(v)
+}
+const dust = Array.from({ length: 34 }, (_, i) => ({ x: noise(i * 3 + 1), y: noise(i * 7 + 2), speed: 1 + Math.floor(noise(i * 11 + 3) * 2), r: 0.6 + noise(i * 5 + 4) * 1.8 }))
+
+/** Living background: three golden nebulas that drift slowly, and dust that rises (Ui.kt Aurora). */
+export function Aurora() {
   const canvas = useRef<HTMLCanvasElement>(null)
-  // Colors animate like animateColorAsState(tween(900)), in Oklab.
-  const colors = useRef({ from: [toOklab(a), toOklab(b)], to: [toOklab(a), toOklab(b)], since: 0, current: [toOklab(a), toOklab(b)] })
-  useEffect(() => {
-    const c = colors.current
-    c.from = c.current
-    c.to = [toOklab(a), toOklab(b)]
-    c.since = performance.now()
-  }, [a, b])
   useEffect(() => {
     const el = canvas.current!
     const ctx = el.getContext('2d')!
-    let start = -1
-    return onFrame((now) => {
-      if (start < 0) start = now
+    const draw = (now: number) => {
       const dpr = window.devicePixelRatio || 1
-      const w = el.clientWidth * dpr
-      const h = el.clientHeight * dpr
+      const w = el.clientWidth
+      const h = el.clientHeight
       if (!w || !h) return
-      if (el.width !== Math.round(w) || el.height !== Math.round(h)) {
-        el.width = Math.round(w)
-        el.height = Math.round(h)
+      if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
+        el.width = Math.round(w * dpr)
+        el.height = Math.round(h * dpr)
       }
-      const c = colors.current
-      const f = easeFastOutSlowIn(Math.min(1, (now - c.since) / 900))
-      c.current = c.from.map((from, i) => from.map((v, k) => v + (c.to[i][k] - v) * f)) as typeof c.current
-      const [ca, cb] = c.current.map(fromOklab)
-      const phase = (((now - start) % 22000) / 22000) * 2 * Math.PI
-      ctx.fillStyle = Palette.ink
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      const phase = (now % 32000) / 32000
+      const a = phase * 2 * Math.PI
+      ctx.fillStyle = DF.bg
       ctx.fillRect(0, 0, w, h)
-      const blob = ([r, g, bl]: number[], alpha: number, cx: number, cy: number, rad: number) => {
-        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad)
-        grad.addColorStop(0, `rgba(${r},${g},${bl},${0.38 * alpha})`)
-        grad.addColorStop(1, `rgba(${r},${g},${bl},0)`)
-        ctx.fillStyle = grad
+      const blob = (rgb: string, alpha: number, x: number, y: number, r: number) => {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+        g.addColorStop(0, `rgba(${rgb},${alpha})`)
+        g.addColorStop(1, `rgba(${rgb},0)`)
+        ctx.fillStyle = g
+        ctx.fillRect(x - r, y - r, r * 2, r * 2)
+      }
+      blob('255,184,0', 0.22, w * (0.18 + 0.14 * Math.cos(a)), h * 0.06 + 18 * Math.sin(a * 2), w * 0.95)
+      blob('255,216,77', 0.14, w * (0.95 + 0.08 * Math.sin(a)), h * (0.38 + 0.05 * Math.cos(a)), w * 0.75)
+      blob('138,90,0', 0.12, w * (0.35 + 0.2 * Math.sin(a + 1.3)), h * (0.92 + 0.04 * Math.sin(a * 3)), w * 1.05)
+      ctx.fillStyle = DF.secondary
+      for (const d of dust) {
+        const y = (d.y - phase * d.speed + 2) % 1
+        const twinkle = 0.5 + 0.5 * Math.sin(a * 6 * d.speed + d.x * 20)
+        ctx.globalAlpha = 0.08 + 0.28 * twinkle * (1 - y * 0.6)
         ctx.beginPath()
-        ctx.arc(cx, cy, rad, 0, Math.PI * 2)
+        ctx.arc(w * d.x + 5 * Math.sin(a * 2 + d.y * 9), h * y, d.r, 0, Math.PI * 2)
         ctx.fill()
       }
-      blob(ca, 1, w * (0.2 + 0.15 * Math.sin(phase)), h * (0.12 + 0.06 * Math.cos(phase * 2)), w * 0.85)
-      blob(cb, 1, w * (0.9 + 0.1 * Math.cos(phase)), h * (0.38 + 0.08 * Math.sin(phase)), w * 0.75)
-      blob(ca, 0.6, w * (0.4 + 0.2 * Math.cos(phase + 1)), h * (0.95 + 0.04 * Math.sin(phase * 2)), w * 0.9)
-      const fade = ctx.createLinearGradient(0, 0, 0, h)
-      fade.addColorStop(0, 'rgba(11,9,24,0)')
-      fade.addColorStop(0.5, 'rgba(11,9,24,0.55)')
-      fade.addColorStop(1, 'rgba(11,9,24,1)')
-      ctx.fillStyle = fade
-      ctx.fillRect(0, 0, w, h)
-    })
+      ctx.globalAlpha = 1
+    }
+    if (!still) return onFrame(draw)
+    const ro = new ResizeObserver(() => draw(0))
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [])
   return <canvas ref={canvas} className="fill" style={{ display: 'block', width: '100%', height: '100%' }} aria-hidden />
 }

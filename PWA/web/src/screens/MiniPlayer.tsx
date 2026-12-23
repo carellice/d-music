@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { accents, Palette } from '../lib/colors.ts'
+import { DF } from '../lib/colors.ts'
 import { open } from '../lib/store.ts'
 import { currentTrack, next, skip, toggle, usePlayer } from '../lib/player.ts'
 import { Artwork } from '../components/Artwork.tsx'
@@ -15,11 +15,11 @@ export function MiniPlayer() {
   const frac = usePlayer((p) => (p.duration > 0 ? p.position / p.duration : 0))
   const startY = useRef<number | null>(null)
   if (!t) return null
-  const [a, b] = accents(isBook ? 'books' : 'music')
   return (
-    <div className="nav-pad" style={{ padding: 12, paddingBottom: 'calc(env(safe-area-inset-bottom) + 12px)' }}>
+    <div style={{ padding: '0 20px' }}>
       <div
-        style={{ position: 'relative', height: 70, borderRadius: 24, background: Palette.panel, border: `1px solid ${Palette.line}`, overflow: 'hidden', touchAction: 'none' }}
+        className="card"
+        style={{ position: 'relative', height: 70, borderRadius: 22, overflow: 'hidden', touchAction: 'none' }}
         onPointerDown={(e) => { startY.current = e.clientY }}
         onPointerMove={(e) => {
           // detectVerticalDragGestures: a drag upwards opens the player.
@@ -30,8 +30,8 @@ export function MiniPlayer() {
         }}
         onPointerUp={() => { startY.current = null }}
       >
-        <Bouncy onClick={() => open({ playerOpen: true })} className="row" style={{ height: '100%', padding: '0 10px' }}>
-          <Artwork track={t} seed={t.album} radius={14} style={{ width: 50, height: 50 }} />
+        <Bouncy press={0.97} onClick={() => open({ playerOpen: true })} className="row" style={{ height: '100%', padding: '0 8px 0 10px' }}>
+          <Artwork track={t} seed={t.album} radius={14} style={{ width: 48, height: 48 }} />
           <Gap w={12} />
           <div className="grow" style={{ position: 'relative', height: 40, overflow: 'hidden' }}>
             <AnimatePresence initial={false}>
@@ -43,17 +43,17 @@ export function MiniPlayer() {
                 animate={{ y: 0, opacity: 1, transition: enterDefault }}
                 exit={{ y: '-100%', opacity: 0, transition: enterDefault }}
               >
-                <Marquee className="t-name">{t.title}</Marquee>
-                <div className="t-small ellipsis">{isBook ? t.album : t.artist}</div>
+                <Marquee className="t-title-m">{t.title}</Marquee>
+                <div className="t-body-s ellipsis">{isBook ? t.album : t.artist}</div>
               </motion.div>
             </AnimatePresence>
           </div>
-          {isBook && <IconBtn icon="replay_30" label="Indietro 30 secondi" size={40} onClick={() => skip(-30000)} />}
-          <PlayButton playing={isPlaying} a={a} b={b} size={44} onClick={toggle} />
-          {isBook ? <IconBtn icon="forward_30" label="Avanti 30 secondi" size={40} onClick={() => skip(30000)} />
+          {isBook && <IconBtn icon="replay_30" label="Indietro 30 secondi" size={42} onClick={() => skip(-30000)} />}
+          <PlayButton playing={isPlaying} size={44} onClick={toggle} />
+          {isBook ? <IconBtn icon="forward_30" label="Avanti 30 secondi" size={42} onClick={() => skip(30000)} />
             : <IconBtn icon="skip_next" label="Successivo" size={44} onClick={next} />}
         </Bouncy>
-        <div style={{ position: 'absolute', left: 22, bottom: 0, height: 2, width: `calc((100% - 44px) * ${Math.min(Math.max(frac, 0), 1)})`, background: `linear-gradient(90deg, ${a}, ${b})` }} />
+        <div style={{ position: 'absolute', left: 22, bottom: 0, height: 2, width: `calc((100% - 44px) * ${Math.min(Math.max(frac, 0), 1)})`, borderRadius: 2, background: DF.primary }} />
       </div>
     </div>
   )

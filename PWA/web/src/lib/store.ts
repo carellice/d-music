@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from 'react'
 import { api } from './api.ts'
 import { buildLibrary, emptyLibrary, parsePlaylists, playlistsOf, type Album, type Library, type Track } from '../../../shared/library.ts'
-import type { Section } from './colors.ts'
 
 // The Hub of the Android app (Hub.kt) without the player: library, prefs, what is open on screen.
 // The library and the prefs come from the server (GET /api/state) and are cached per account on the
 // device, so the app opens at once, also without connection.
 
 export type Session = { username: string; version: string }
+
+export type Section = 'music' | 'books'
 
 export type MusicTab = 'songs' | 'artists' | 'albums' | 'folders' | 'playlists'
 export const musicTabs: [MusicTab, string][] = [['songs', 'Brani'], ['artists', 'Artisti'], ['albums', 'Album'], ['folders', 'Cartelle'], ['playlists', 'Playlist']]
@@ -37,6 +38,8 @@ type Store = {
   toast: string | null
   /** Version of a new web app waiting in the service worker. */
   update: string | null
+  /** The opening is over: the animated titles start from here. */
+  splashDone: boolean
 }
 
 const LAST_USER = 'dmusic.user'
@@ -81,6 +84,7 @@ let store: Store = {
   infoOpen: false,
   toast: null,
   update: null,
+  splashDone: false,
 }
 const listeners = new Set<() => void>()
 
@@ -264,7 +268,17 @@ function dropEntry() {
   history.back()
 }
 
-/** BackHandler of MainActivity: info, then player, then the open album or book of the current section. */
+/** The tabs of the bar. Tapping the one already open goes back to its first page. */
+export function goTo(section: Section) {
+  const s = store
+  if (s.infoOpen) {
+    dropEntry()
+    set({ infoOpen: false, section })
+  } else if (s.section === section && (section === 'music' ? s.openAlbum : s.openBook) != null) back()
+  else set({ section })
+}
+
+/** BackHandler of MainActivity: player, then info, then the open album or book of the current section. */
 window.addEventListener('popstate', () => {
   if (dropNextPop) {
     dropNextPop = false
@@ -273,8 +287,8 @@ window.addEventListener('popstate', () => {
   const s = store
   if (s.trackMenu) set({ trackMenu: null })
   else if (s.queueOpen) set({ queueOpen: false })
-  else if (s.infoOpen) set({ infoOpen: false })
   else if (s.playerOpen) set({ playerOpen: false })
+  else if (s.infoOpen) set({ infoOpen: false })
   else if (s.section === 'music' && s.openAlbum != null) set({ openAlbum: null })
   else if (s.section === 'books' && s.openBook != null) set({ openBook: null })
   else if (s.openAlbum != null || s.openBook != null) set({ openAlbum: null, openBook: null })

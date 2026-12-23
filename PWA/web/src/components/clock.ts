@@ -3,6 +3,9 @@ import { useEffect, useState } from 'react'
 // One requestAnimationFrame loop for every infinite animation on screen (rememberInfiniteTransition),
 // instead of one per element.
 
+/** The system asks for less motion: what moves forever stays still, the rest is instant (motion.ts, styles.css). */
+export const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+
 const subscribers = new Set<(now: number) => void>()
 let frame = 0
 
@@ -23,7 +26,7 @@ export function onFrame(callback: (now: number) => void): () => void {
 export function useClock(running = true): number {
   const [t, setT] = useState(0)
   useEffect(() => {
-    if (!running) return
+    if (!running || still) return
     let start = -1
     return onFrame((now) => {
       if (start < 0) start = now - t

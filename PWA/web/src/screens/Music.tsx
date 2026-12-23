@@ -1,21 +1,22 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { accents, alpha, Palette } from '../lib/colors.ts'
-import { addToPlaylist, albumByKey, moveToBooks, musicTabs, open, set, useStore, type MusicTab } from '../lib/store.ts'
+import { alpha, DF } from '../lib/colors.ts'
+import { albumByKey, moveToBooks, musicTabs, open, set, useStore, type MusicTab } from '../lib/store.ts'
 import { currentTrack, playSongs, usePlayer } from '../lib/player.ts'
 import { formatTime } from '../../../shared/format.ts'
 import { isAlbum, playlistsOf, type Album, type Track } from '../../../shared/library.ts'
 import { Artwork } from '../components/Artwork.tsx'
-import { Appear, Bouncy, Chip, EmptyState, EqBars, Gap, Icon, Loading, SearchField, type IconName } from '../components/ui.tsx'
-import { NameField, openTrackMenu, SwipeToPlayNext } from './Queue.tsx'
-import { enterDefault, spring } from '../components/motion.ts'
+import { AnimatedHeadline, Appear, Bouncy, Chip, EmptyState, EqBars, Field, Gap, GoldButton, Icon, Loading, SectionHeader, type IconName } from '../components/ui.tsx'
+import { NewPlaylistRow, openTrackMenu, SwipeToPlayNext } from './Queue.tsx'
+import { ease, tween } from '../components/motion.ts'
+import { Header } from './Chrome.tsx'
 import { AlbumDetail } from './AlbumDetail.tsx'
 import { UploadButtons } from './Upload.tsx'
 
-/** LazyColumn contentPadding bottom: room for the mini player. */
-export const listBottom = 150
+/** LazyColumn contentPadding bottom: room for the bar and the mini player. */
+export const listBottom = 230
 
-/** AnimatedContent(openAlbum): the album slides in from the right, the list shrinks away (Screens.kt MusicScreen). */
+/** AnimatedContent(openAlbum): the album rises a little, the list comes back from behind (Screens.kt MusicScreen). */
 export function MusicScreen() {
   const key = useStore((s) => s.openAlbum)
   const lib = useStore((s) => s.library)
@@ -30,9 +31,9 @@ export function MusicScreen() {
           className="fill"
           custom={key != null}
           variants={{
-            enter: (opening: boolean) => (opening ? { x: '33.3%', opacity: 0 } : { scale: 0.94, opacity: 0 }),
-            center: { x: 0, scale: 1, opacity: 1, transition: enterDefault },
-            exit: (opening: boolean) => (opening ? { scale: 0.94, opacity: 0, transition: enterDefault } : { x: '33.3%', opacity: 0, transition: enterDefault }),
+            enter: (opening: boolean) => (opening ? { y: '7%', opacity: 0 } : { scale: 0.97, opacity: 0 }),
+            center: { y: 0, scale: 1, opacity: 1, transition: { y: tween(520, ease.reveal), scale: tween(460, ease.reveal), opacity: tween(360) } },
+            exit: (opening: boolean) => (opening ? { opacity: 0, transition: tween(200) } : { y: '7%', opacity: 0, transition: tween(300) }),
           }}
           initial="enter"
           animate="center"
@@ -49,7 +50,6 @@ export function MusicScreen() {
 let savedQuery = ''
 
 function MusicHome() {
-  const [a] = accents('music')
   const lib = useStore((s) => s.library)
   const prefs = useStore((s) => s.prefs)
   const tab = useStore((s) => s.musicTab)
@@ -69,103 +69,92 @@ function MusicHome() {
   }, [lib, playlists, tab, q])
   const playingId = usePlayer((p) => currentTrack(p)?.id)
   const isPlaying = usePlayer((p) => p.isPlaying)
-  if (!loaded || (scanning && lib.songs.length === 0 && lib.books.length === 0)) return <Loading />
+  if (!loaded || (scanning && lib.songs.length === 0 && lib.books.length === 0)) return <div className="fill status-pad"><Header /><Loading /></div>
   if (lib.songs.length === 0) {
     return (
+      <div className="fill column status-pad scroll">
+      <Header />
       <EmptyState icon="library_music" title="Nessun brano trovato" text="Copia la tua musica nella tua cartella del server, oppure caricala da qui: D Music la trova da sola.">
         <UploadButtons only="music" />
       </EmptyState>
+      </div>
     )
   }
   const tabLabel = musicTabs.find(([t]) => t === tab)![1]
   return (
-    <div className="fill scroll" style={{ paddingBottom: listBottom }}>
-      <div style={{ padding: '22px 20px 0' }}>
-        <div className="t-hero">La tua musica</div>
-        <div className="t-body">{lib.songs.length} brani · {lib.artists.length} artisti · {lib.albums.length} album</div>
-        <Gap h={16} />
-        <SearchField value={query} hint={`Cerca in ${tabLabel.toLowerCase()}`} onChange={setQuery} />
+    <div className="fill column status-pad">
+    <div className="scroll grow" style={{ paddingBottom: listBottom }}>
+      <Header />
+      <div style={{ padding: '0 20px' }}>
+        <AnimatedHeadline text="La tua musica" gold="musica" />
+        <Gap h={8} />
+        <div className="t-body-m">{lib.songs.length} brani · {lib.artists.length} artisti · {lib.albums.length} album</div>
+        <Gap h={18} />
+        <Field icon="search" value={query} placeholder={`Cerca in ${tabLabel.toLowerCase()}`} onChange={setQuery} />
       </div>
       <div className="hscroll" style={{ display: 'flex', gap: 8, padding: '16px 20px' }}>
-        {musicTabs.map(([t, label]) => <Chip key={t} text={label} active={t === tab} color={a} onClick={() => set({ musicTab: t })} />)}
+        {musicTabs.map(([t, label]) => <Chip key={t} text={label} icon={tabIcon[t]} active={t === tab} onClick={() => set({ musicTab: t })} />)}
         <div style={{ width: 12, flexShrink: 0 }} />
       </div>
       {tab === 'songs' ? (
         <>
-          <div className="row" style={{ padding: '0 20px 8px' }}>
-            <div className="grow">
-              <div className="t-label">BRANI</div>
-              <div className="t-small">Scorri a destra: riproduci dopo · Tieni premuto: playlist e coda</div>
-            </div>
-            <Gap w={10} />
-            <Chip text="Casuale" active color={a} onClick={() => { if (songs.length) playSongs(songs, Math.floor(Math.random() * songs.length), true) }} />
+          <div style={{ padding: '6px 20px 12px' }}>
+            <SectionHeader title="Brani" subtitle="Scorri a destra per riprodurre dopo, tieni premuto per playlist e coda">
+              <GoldButton text="Casuale" icon="shuffle" dense onClick={() => { if (songs.length) playSongs(songs, Math.floor(Math.random() * songs.length), true) }} />
+            </SectionHeader>
           </div>
           {songs.map((t, i) => (
-            <SongRow key={t.id} track={t} index={i} current={t.id === playingId} playing={isPlaying} accent={a} onClick={() => playSongs(songs, i)} />
+            <SongRow key={t.id} track={t} index={i} current={t.id === playingId} playing={isPlaying} onClick={() => playSongs(songs, i)} />
           ))}
         </>
       ) : (
         <>
-          {tab === 'playlists' && <NewPlaylistRow accent={a} />}
+          {tab === 'playlists' && <div style={{ padding: '0 20px 12px' }}><NewPlaylistRow hint="Nome della nuova playlist" track={null} /></div>}
           {groups.map((g, i) => <GroupRow key={g.key} group={g} index={i} tab={tab} />)}
-          {groups.length === 0 && tab !== 'playlists' && <div className="t-body" style={{ padding: 20 }}>Niente da mostrare</div>}
-        </>
+                  </>
       )}
+      {(tab === 'songs' ? songs : groups).length === 0 && tab !== 'playlists' && <div className="t-body-m" style={{ padding: 20 }}>Niente da mostrare</div>}
+    </div>
     </div>
   )
 }
 
-const tabIcon: Partial<Record<MusicTab, IconName>> = { artists: 'person', folders: 'folder', playlists: 'queue_music' }
+const tabIcon: Record<MusicTab, IconName> = { songs: 'music_note', artists: 'person', albums: 'album', folders: 'folder', playlists: 'queue_music' }
 
 /** A row of artist, album, folder or playlist. */
 function GroupRow({ group: g, index, tab }: { group: Album; index: number; tab: MusicTab }) {
-  const icon = tabIcon[tab]
   return (
-    <Appear index={index} className="lazy-row" style={{ padding: '0 10px' }}>
-      <Bouncy onLongPress={isAlbum(g) ? () => moveToBooks(g) : undefined} onClick={() => open({ openAlbum: g.key })} className="row" style={{ padding: '8px 10px', borderRadius: 16 }}>
-        <div className="center" style={{ position: 'relative', flexShrink: 0 }}>
-          <Artwork track={g.tracks[0]} seed={g.title} radius={tab === 'artists' ? 28 : 14} style={{ width: 56, height: 56 }} />
-          {icon && g.tracks.length === 0 && <div className="center fill"><Icon name={icon} color="#fff" /></div>}
-        </div>
+    <Appear index={index} className="lazy-row" style={{ padding: '5px 20px' }}>
+      <Bouncy press={0.97} onLongPress={isAlbum(g) ? () => moveToBooks(g) : undefined} onClick={() => open({ openAlbum: g.key })} className="row card" style={{ padding: 10, borderRadius: 20 }}>
+        {g.tracks.length === 0
+          ? <div className="center" style={{ width: 56, height: 56, borderRadius: 15, background: 'var(--surface-higher)', flexShrink: 0 }}><Icon name={tabIcon[tab]} color={DF.muted} /></div>
+          : <Artwork track={g.tracks[0]} seed={g.title} radius={tab === 'artists' ? '50%' : 15} style={{ width: 56, height: 56 }} />}
         <Gap w={14} />
         <div className="grow">
-          <div className="t-name ellipsis">{g.title}</div>
-          <div className="t-body ellipsis">{tab === 'albums' ? `${g.artist} · ${g.tracks.length} brani` : g.artist}</div>
+          <div className="t-title-m ellipsis">{g.title}</div>
+          <div className="t-body-m ellipsis">{tab === 'albums' ? `${g.artist} · ${g.tracks.length} brani` : g.artist}</div>
         </div>
-        {icon && <Icon name={icon} size={18} color={Palette.muted} />}
+        <Icon name="keyboard_arrow_right" color={DF.muted} />
       </Bouncy>
     </Appear>
   )
 }
 
-function NewPlaylistRow({ accent }: { accent: string }) {
-  const [name, setName] = useState('')
-  const create = () => { if (addToPlaylist(name, null)) setName('') }
-  return (
-    <div className="row" style={{ padding: '0 20px 10px', gap: 10 }}>
-      <NameField value={name} hint="Nome della nuova playlist" onChange={setName} onDone={create} />
-      <Chip text="Crea" active={name.trim() !== ''} color={accent} onClick={create} />
-    </div>
-  )
-}
-
-function SongRow({ track: t, index, current, playing, accent, onClick }: { track: Track; index: number; current: boolean; playing: boolean; accent: string; onClick: () => void }) {
+function SongRow({ track: t, index, current, playing, onClick }: { track: Track; index: number; current: boolean; playing: boolean; onClick: () => void }) {
   return (
     <Appear index={index} className="lazy-row">
-      <SwipeToPlayNext track={t} accent={accent}>
+      <SwipeToPlayNext track={t}>
         <div style={{ padding: '0 10px' }}>
-          <motion.div initial={false} animate={{ backgroundColor: current ? alpha(accent, 0.13) : alpha(accent, 0) }} transition={spring()} style={{ borderRadius: 16 }}>
-            <Bouncy onClick={onClick} onLongPress={() => openTrackMenu(t)} className="row" style={{ padding: '8px 10px' }}>
-              <Artwork track={t} seed={t.album} radius={12} style={{ width: 50, height: 50 }} />
-              <Gap w={14} />
-              <div className="grow">
-                <div className="t-name ellipsis" style={{ color: current ? accent : Palette.text }}>{t.title}</div>
-                <div className="t-body ellipsis">{t.artist}</div>
-              </div>
-              <Gap w={10} />
-              {current ? <EqBars playing={playing} color={accent} /> : <div className="t-small">{formatTime(t.durationMs)}</div>}
-            </Bouncy>
-          </motion.div>
+          <Bouncy press={0.97} onClick={onClick} onLongPress={() => openTrackMenu(t)} className="row" style={{ padding: '8px 10px', borderRadius: 18, background: current ? alpha(DF.primary, 0.14) : 'transparent', transition: 'background-color 260ms' }}>
+            <Artwork track={t} seed={t.album} radius={14} style={{ width: 50, height: 50 }} />
+            <Gap w={14} />
+            <div className="grow">
+              <div className="t-title-m ellipsis" style={{ color: current ? DF.primary : DF.text }}>{t.title}</div>
+              <div className="t-body-m ellipsis">{t.artist}</div>
+            </div>
+            <Gap w={10} />
+            {current ? <EqBars playing={playing} color={DF.primary} /> : <div className="t-body-s">{formatTime(t.durationMs)}</div>}
+          </Bouncy>
         </div>
       </SwipeToPlayNext>
     </Appear>

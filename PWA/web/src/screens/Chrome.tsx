@@ -1,29 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { alpha, Palette, type Section } from '../lib/colors.ts'
-import { open, set, useStore } from '../lib/store.ts'
+import { DF } from '../lib/colors.ts'
+import { goTo, open, useStore } from '../lib/store.ts'
 import { Logo } from '../components/Logo.tsx'
-import { Bouncy, Gap, Icon, IconBtn } from '../components/ui.tsx'
-import { enterDefault, spring } from '../components/motion.ts'
+import { Gap, Icon, Bouncy, type IconName } from '../components/ui.tsx'
+import { ease, enterDefault, spring, tween } from '../components/motion.ts'
 
-/** Top bar: logo, name, the info button with a dot when there's an update (Screens.kt Header). */
+/** Top of the first pages: logo, name, and the golden band when an update is out (Screens.kt Header). */
 export function Header() {
-  const update = useStore((s) => s.update)
   return (
-    <div className="row" style={{ padding: '8px 10px 10px 20px' }}>
-      <Logo progress={1} size={30} />
-      <Gap w={10} />
-      <div className="t-title">D Music</div>
-      <div className="grow" />
-      <div style={{ position: 'relative' }}>
-        <IconBtn icon="tune" label="Info e aggiornamenti" onClick={() => open({ infoOpen: true })} />
-        {update && <div style={{ position: 'absolute', top: 8, right: 8, width: 9, height: 9, borderRadius: '50%', background: Palette.amber, pointerEvents: 'none' }} />}
+    <>
+      <div className="row" style={{ padding: '14px 20px 18px', gap: 8 }}>
+        <Logo progress={1} size={28} />
+        <div className="t-title-l">D Music</div>
       </div>
-    </div>
+      <UpdateBanner />
+    </>
   )
 }
 
-export function UpdateBanner() {
+function UpdateBanner() {
   const version = useStore((s) => s.update)
   return (
     <AnimatePresence initial={false}>
@@ -34,15 +30,13 @@ export function UpdateBanner() {
           exit={{ height: 0, opacity: 0, transition: enterDefault }}
           style={{ overflow: 'hidden' }}
         >
-          <div style={{ padding: '0 20px 12px' }}>
-            <div style={{ borderRadius: 18, background: `linear-gradient(90deg, ${alpha(Palette.amber, 0.25)}, ${alpha(Palette.coral, 0.2)})` }}>
-              <Bouncy onClick={() => open({ infoOpen: true })} className="row" style={{ padding: '12px 16px' }}>
-                <Icon name="download" color={Palette.amber} />
-                <Gap w={12} />
-                <div className="t-name grow">È uscita la versione {version}</div>
-                <div className="t-label" style={{ color: Palette.amber }}>AGGIORNA</div>
-              </Bouncy>
-            </div>
+          <div style={{ padding: '0 20px 18px' }}>
+            <Bouncy press={0.97} onClick={() => open({ infoOpen: true })} className="row banner" style={{ padding: '14px 18px' }}>
+              <Icon name="download" />
+              <Gap w={12} />
+              <div className="t-title-m grow">È uscita la versione {version}</div>
+              <div className="t-label-l">Aggiorna</div>
+            </Bouncy>
           </div>
         </motion.div>
       )}
@@ -50,44 +44,48 @@ export function UpdateBanner() {
   )
 }
 
-/** The pill that slides between Musica and Audiolibri (Screens.kt SectionSwitch). */
-export function SectionSwitch({ a, b }: { a: string; b: string }) {
-  const section = useStore((s) => s.section)
-  const box = useRef<HTMLDivElement>(null)
-  const [half, setHalf] = useState(0)
-  useEffect(() => {
-    const el = box.current!
-    const ro = new ResizeObserver(() => setHalf(el.clientWidth / 2))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  const tabs: [Section, 'graphic_eq' | 'auto_stories', string][] = [['music', 'graphic_eq', 'Musica'], ['books', 'auto_stories', 'Audiolibri']]
+const tabs: [IconName, string][] = [['graphic_eq', 'Musica'], ['auto_stories', 'Audiolibri'], ['info', 'Info']]
+
+/** Floating bar with the «liquid» indicator: the edge it moves towards arrives first, the other follows (Screens.kt BottomNav). */
+export function BottomNav({ page }: { page: number }) {
+  const update = useStore((s) => s.update)
+  const last = useRef({ page, forward: true })
+  if (last.current.page !== page) last.current = { page, forward: page > last.current.page }
+  const { forward } = last.current
+  const fast = tween(260, ease.reveal)
+  const slow = tween(620, ease.reveal)
+  const part = 100 / tabs.length
   return (
-    <div style={{ padding: '0 20px' }}>
-      <div style={{ height: 54, borderRadius: 999, background: alpha(Palette.panel, 0.75), border: `1px solid ${Palette.line}`, padding: 5 }}>
-        <div ref={box} style={{ position: 'relative', height: '100%' }}>
+    <nav style={{ padding: '12px 20px' }}>
+      <div style={{ height: 68, padding: 5, borderRadius: 28, background: 'linear-gradient(180deg, var(--surface-high), var(--bg-elevated))', border: '1px solid var(--line)' }}>
+        <div role="tablist" className="row" style={{ position: 'relative', height: '100%' }}>
           <motion.div
             initial={false}
-            animate={{ x: section === 'music' ? 0 : half }}
-            transition={spring(0.72, 380)}
-            style={{ position: 'absolute', top: 0, bottom: 0, width: half, borderRadius: 999, background: `linear-gradient(90deg, ${a}, ${b})` }}
+            animate={{ left: `${part * page}%`, right: `${100 - part * (page + 1)}%` }}
+            transition={{ left: forward ? slow : fast, right: forward ? fast : slow }}
+            style={{ position: 'absolute', top: 0, bottom: 0, borderRadius: 22, background: `linear-gradient(135deg, ${DF.primary}, color-mix(in srgb, ${DF.primary} 65%, ${DF.primaryStrong}))` }}
           />
-          <div className="row" style={{ position: 'absolute', inset: 0 }}>
-            {tabs.map(([s, icon, label]) => {
-              const on = section === s
-              return (
-                <Bouncy key={s} onClick={() => set({ section: s })} className="row grow" style={{ height: '100%', justifyContent: 'center', borderRadius: 999 }}>
-                  <motion.div className="row" initial={false} animate={{ color: on ? '#FFFFFF' : Palette.muted }} transition={spring()}>
-                    <Icon name={icon} size={20} />
-                    <Gap w={8} />
-                    <div className="t-name" style={{ color: 'inherit', fontWeight: 700 }}>{label}</div>
-                  </motion.div>
-                </Bouncy>
-              )
-            })}
-          </div>
+          {tabs.map(([icon, label], i) => {
+            const on = i === page
+            return (
+              <button
+                key={label}
+                role="tab"
+                aria-selected={on}
+                onClick={() => (i < 2 ? goTo(i === 0 ? 'music' : 'books') : on || open({ infoOpen: true }))}
+                className="column center"
+                style={{ position: 'relative', flex: 1, height: '100%', gap: 2, border: 0, background: 'none', borderRadius: 22, cursor: 'pointer', color: on ? DF.onPrimary : DF.muted, transition: 'color 260ms' }}
+              >
+                <motion.div key={String(on)} initial={on ? { scale: 0.6, rotate: -14 } : false} animate={{ scale: 1, rotate: 0 }} transition={spring(0.35, 500)} style={{ position: 'relative' }}>
+                  <Icon name={icon} />
+                  {i === 2 && update && <div style={{ position: 'absolute', top: 0, right: 0, width: 8, height: 8, borderRadius: '50%', background: DF.error }} />}
+                </motion.div>
+                <div className="t-label-s">{label}</div>
+              </button>
+            )
+          })}
         </div>
       </div>
-    </div>
+    </nav>
   )
 }

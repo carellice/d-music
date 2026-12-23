@@ -1,8 +1,8 @@
 import { useId } from 'react'
-import { Palette } from '../lib/colors.ts'
+import { DF } from '../lib/colors.ts'
 
-/** The brand: a D made of waves that draws itself (Ui.kt Logo). [progress] 0..1. */
-export function Logo({ progress, size, a = Palette.coral, b = Palette.magenta }: { progress: number; size: number; a?: string; b?: string }) {
+/** The brand: a D made of golden waves that draws itself (Ui.kt Logo). [progress] 0..1. */
+export function Logo({ progress, size }: { progress: number; size: number }) {
   const id = useId()
   const s = size
   const stroke = s * 0.085
@@ -28,9 +28,9 @@ export function Logo({ progress, size, a = Palette.coral, b = Palette.magenta }:
     <svg width={s} height={s} viewBox={`0 0 ${s} ${s}`} style={{ overflow: 'visible', display: 'block', flexShrink: 0 }} aria-hidden>
       <defs>
         <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={s} y2={s}>
-          <stop offset="0" stopColor={a} />
-          <stop offset="0.5" stopColor={b} />
-          <stop offset="1" stopColor={Palette.amber} />
+          <stop offset="0" stopColor={DF.secondary} />
+          <stop offset="0.5" stopColor={DF.primary} />
+          <stop offset="1" stopColor={DF.primaryStrong} />
         </linearGradient>
       </defs>
       <line x1={left} y1={bottom} x2={left} y2={bottom - (bottom - top) * stem} stroke={`url(#${id})`} strokeWidth={stroke} strokeLinecap="round" />

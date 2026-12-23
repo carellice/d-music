@@ -19,30 +19,36 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import kotlin.math.hypot
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private lateinit var hub: Hub
@@ -73,7 +79,6 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Root(hub: Hub) {
-        var intro by remember { mutableStateOf(true) }
         // Chi usa solo il server non deve dare il permesso di leggere i file del telefono.
         var serverOnly by remember { mutableStateOf(false) }
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -84,11 +89,7 @@ class MainActivity : ComponentActivity() {
                 android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")),
             )
         }
-        LaunchedEffect(Unit) {
-            delay(1500)
-            intro = false
-        }
-        Box(Modifier.fillMaxSize().background(Palette.ink)) {
+        Box(Modifier.fillMaxSize().background(DF.Bg)) {
             if (granted || serverOnly || hub.server.config != null) App(hub) else Welcome(onServer = { serverOnly = true; hub.infoOpen = true }) {
                 val perms = buildList {
                     add(audioPermission)
@@ -96,14 +97,13 @@ class MainActivity : ComponentActivity() {
                 }
                 ask.launch(perms.toTypedArray())
             }
-            AnimatedVisibility(intro, enter = fadeIn(), exit = fadeOut(tween(500)) + scaleOut(targetScale = 1.15f)) { Intro() }
+            if (!splashDone) Splash()
         }
     }
 }
 
 @Composable
 private fun App(hub: Hub) {
-    val (a, b) = Palette.accents(hub.section)
     LaunchedEffect(Unit) {
         while (true) {
             hub.tick()
@@ -127,69 +127,114 @@ private fun App(hub: Hub) {
         when {
             hub.trackMenu != null -> hub.trackMenu = null
             hub.queueOpen -> hub.queueOpen = false
-            hub.infoOpen -> hub.infoOpen = false
             hub.playerOpen -> hub.playerOpen = false
+            hub.infoOpen -> hub.infoOpen = false
             hub.section == Section.Music && hub.openAlbum != null -> hub.openAlbum = null
             hub.section == Section.Books && hub.openBook != null -> hub.openBook = null
             else -> { hub.openAlbum = null; hub.openBook = null }
         }
     }
+    // Info è la terza scheda della barra: sta sopra la sezione, che resta quella da cui si è partiti.
+    val page = if (hub.infoOpen) 2 else hub.section.ordinal
     Box(Modifier.fillMaxSize()) {
-        Aurora(a, b)
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Header(hub)
-            UpdateBanner(hub)
-            SectionSwitch(hub, a, b)
-            AnimatedContent(
-                hub.section,
-                transitionSpec = {
-                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                    (slideInHorizontally(spring(0.85f, Spring.StiffnessLow)) { it * dir / 2 } + fadeIn(tween(350))) togetherWith
-                        (slideOutHorizontally(tween(300)) { -it * dir / 3 } + fadeOut(tween(200)))
-                },
-                label = "section",
-                modifier = Modifier.weight(1f),
-            ) { s ->
-                if (s == Section.Music) MusicScreen(hub) else BooksScreen(hub)
+        Aurora()
+        AnimatedContent(
+            page,
+            transitionSpec = {
+                val dir = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(tween(460, easing = Motion.Reveal)) { (it * dir * 0.08f).toInt() } + fadeIn(tween(300))) togetherWith fadeOut(tween(160))
+            },
+            label = "page",
+        ) { p ->
+            when (p) {
+                0 -> MusicScreen(hub)
+                1 -> BooksScreen(hub)
+                else -> InfoScreen(hub)
             }
         }
-        AnimatedVisibility(
-            hub.current != null && !hub.playerOpen,
-            Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(spring(0.7f, Spring.StiffnessLow)) { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) { MiniPlayer(hub) }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, DF.Bg.copy(alpha = 0.9f), DF.Bg)))
+                .padding(top = 24.dp).navigationBarsPadding(),
+        ) {
+            AnimatedVisibility(
+                hub.current != null && !hub.playerOpen,
+                enter = slideInVertically(spring(0.7f, Spring.StiffnessLow)) { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+            ) { MiniPlayer(hub) }
+            BottomNav(hub, page)
+        }
         AnimatedVisibility(
             hub.playerOpen,
-            enter = slideInVertically(spring(0.82f, Spring.StiffnessLow)) { it } + fadeIn(),
-            exit = slideOutVertically(tween(320)) { it } + fadeOut(tween(320)),
+            enter = slideInVertically(tween(520, easing = Motion.Reveal)) { it } + fadeIn(),
+            exit = slideOutVertically(tween(320, easing = Motion.Standard)) { it } + fadeOut(tween(320)),
         ) { FullPlayer(hub) }
         AnimatedVisibility(hub.queueOpen && hub.playerOpen, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) { QueueSheet(hub) }
         AnimatedVisibility(hub.trackMenu != null, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) { TrackMenu(hub) }
-        AnimatedVisibility(hub.infoOpen, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) { InfoSheet(hub) }
-        Toast(hub.toast, Modifier.align(Alignment.TopCenter))
+        // Sopra la barra e il mini lettore; nel lettore aperto, sopra i comandi in fondo.
+        Toast(hub.toast, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (hub.current != null || hub.playerOpen) 170.dp else 96.dp))
     }
 }
 
-/** Apertura: la D si disegna onda dopo onda, poi il nome. */
+/** Apertura: la D si disegna onda dopo onda, sale il nome, poi un foro tondo si allarga e scopre l'app. */
 @Composable
-private fun Intro() {
+private fun Splash() {
     val draw = remember { Animatable(0f) }
-    val word = remember { Animatable(0f) }
+    val letters = remember { List(6) { Animatable(0f) } }
+    val hole = remember { Animatable(0f) }
+    val still = animationsOff()
     LaunchedEffect(Unit) {
-        draw.animateTo(1f, tween(950))
-        word.animateTo(1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow))
+        if (still) {
+            draw.snapTo(1f)
+            letters.forEach { it.snapTo(1f) }
+            delay(500)
+        } else {
+            // The first frames of a cold start are slow: starting there would skip the animation.
+            repeat(3) { withFrameNanos { } }
+            launch { draw.animateTo(1f, tween(900, easing = Motion.Standard)) }
+            letters.forEachIndexed { i, l -> launch { delay(420L + i * 45L); l.animateTo(1f, spring(0.45f, 900f)) } }
+            delay(1250)
+            hole.animateTo(1f, tween(420, easing = Motion.Reveal))
+        }
+        splashDone = true
     }
-    Box(Modifier.fillMaxSize().background(Palette.ink), contentAlignment = Alignment.Center) {
-        Aurora(Palette.coral, Palette.magenta)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Logo(draw.value, Modifier.size(120.dp))
-            Gap(h = 18.dp)
-            Text(
-                "D Music",
-                style = Type.hero.copy(fontSize = 40.sp),
-                modifier = Modifier.graphicsLayer { alpha = word.value.coerceIn(0f, 1f); translationY = (1 - word.value) * 40f },
-            )
+    Box(
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawRect(DF.Bg)
+                val glow = size.minDimension * 0.7f
+                drawCircle(Brush.radialGradient(listOf(DF.PrimaryStrong.copy(alpha = 0.28f * draw.value), Color.Transparent), center, glow), glow)
+                drawContent()
+                if (hole.value > 0f) {
+                    val r = hole.value * hypot(size.width, size.height) / 2f * 1.08f
+                    drawCircle(Color.Black, r, blendMode = BlendMode.Clear)
+                    drawCircle(DF.Primary.copy(alpha = (1f - hole.value) * 0.9f), r, style = Stroke(3.dp.toPx()))
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.graphicsLayer { alpha = 1f - (hole.value * 3f).coerceAtMost(1f) }.clearAndSetSemantics { contentDescription = "D Music" },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Logo(draw.value, Modifier.size(124.dp))
+            Gap(h = 14.dp)
+            Row {
+                "D Music".filter { it != ' ' }.forEachIndexed { i, ch ->
+                    if (i == 1) Gap(w = 12.dp)
+                    Text(
+                        ch.toString(), style = Type.displayM.copy(fontSize = 44.sp, lineHeight = 50.sp, color = if (i == 0) DF.Text else DF.Primary),
+                        modifier = Modifier.graphicsLayer {
+                            val v = letters[i].value
+                            alpha = v.coerceIn(0f, 1f)
+                            translationY = (1f - v) * 30.dp.toPx()
+                            rotationZ = 5f * (1f - v)
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -197,34 +242,24 @@ private fun Intro() {
 @Composable
 private fun Welcome(onServer: () -> Unit, onAsk: () -> Unit) {
     val draw = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(1400); draw.animateTo(1f, tween(1200)) }
+    LaunchedEffect(splashDone) { if (splashDone) draw.animateTo(1f, tween(1100)) }
     Box(Modifier.fillMaxSize()) {
-        Aurora(Palette.amber, Palette.magenta)
-        Column(
-            Modifier.fillMaxSize().systemBarsPadding().padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-        ) {
+        Aurora()
+        Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp, vertical = 24.dp)) {
+            Spacer(Modifier.weight(1f))
             Logo(draw.value, Modifier.size(110.dp))
-            Gap(h = 28.dp)
-            Text("Benvenuto in D Music", style = Type.hero.copy(textAlign = TextAlign.Center))
-            Gap(h = 12.dp)
+            Gap(h = 24.dp)
+            AnimatedHeadline("Benvenuto in", "")
+            AnimatedHeadline("D Music", "Music")
+            Gap(h = 18.dp)
             Text(
                 "La tua musica da una parte, i tuoi audiolibri dall'altra. Per trovarli serve il permesso di leggere i file audio del telefono.",
-                style = Type.body.copy(fontSize = 16.sp, textAlign = TextAlign.Center),
+                style = Type.bodyL,
             )
-            Gap(h = 36.dp)
-            Box(
-                Modifier.fillMaxWidth().height(58.dp).clip(CircleShape)
-                    .background(Brush.horizontalGradient(listOf(Palette.coral, Palette.magenta)))
-                    .bouncy(onClick = onAsk),
-                contentAlignment = Alignment.Center,
-            ) { Text("Consenti l'accesso", style = Type.name.copy(color = Color.White, fontWeight = FontWeight.Bold)) }
-            Gap(h = 8.dp)
-            Text(
-                "Oppure collegati al tuo server D Music",
-                style = Type.name.copy(color = Palette.muted),
-                modifier = Modifier.clip(CircleShape).bouncy(onClick = onServer).padding(12.dp),
-            )
+            Spacer(Modifier.weight(1f))
+            GoldButton("Consenti l'accesso", Icons.Rounded.LibraryMusic, Modifier.fillMaxWidth(), onClick = onAsk)
+            Gap(h = 10.dp)
+            GoldButton("Collegati al tuo server D Music", Icons.Rounded.Dns, Modifier.fillMaxWidth(), filled = false, onClick = onServer)
         }
     }
 }

@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { accents, alpha, Palette } from '../lib/colors.ts'
 import { refresh, toast } from '../lib/store.ts'
-import { Chip, Gap } from '../components/ui.tsx'
+import { Field, Gap, GoldButton, ProgressLine } from '../components/ui.tsx'
 import { enterDefault } from '../components/motion.ts'
 
 type Kind = 'music' | 'book'
@@ -54,7 +53,6 @@ export function UploadButtons({ only }: { only?: Kind }) {
     if (k === 'book') setAskTitle(true)
     else input.current?.click()
   }
-  const [a] = accents(kind === 'book' ? 'books' : 'music')
   return (
     <div className="column" style={{ alignItems: 'center', width: '100%' }}>
       <Gap h={18} />
@@ -82,16 +80,14 @@ export function UploadButtons({ only }: { only?: Kind }) {
       />
       {progress != null ? (
         <div className="column" style={{ width: '100%', alignItems: 'center', gap: 8 }}>
-          <div className="t-small">Caricamento… {Math.round(progress * 100)}%</div>
-          <div style={{ width: '100%', height: 4, borderRadius: 2, background: Palette.line, overflow: 'hidden' }}>
-            <div style={{ width: `${progress * 100}%`, height: 4, background: `linear-gradient(90deg, ${a}, ${accents(kind === 'book' ? 'books' : 'music')[1]})` }} />
-          </div>
+          <div className="t-body-s">Caricamento… {Math.round(progress * 100)}%</div>
+          <ProgressLine value={progress} />
         </div>
       ) : (
         <>
           <div className="row" style={{ gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-            {only !== 'book' && <Chip text="Carica musica" active color={accents('music')[0]} onClick={() => pick('music')} />}
-            {only !== 'music' && <Chip text="Carica un audiolibro" active color={accents('books')[0]} onClick={() => pick('book')} />}
+            {only !== 'book' && <GoldButton text="Carica musica" icon="upload" dense onClick={() => pick('music')} />}
+            {only !== 'music' && <GoldButton text="Carica un audiolibro" icon="upload" dense filled={only === 'book'} onClick={() => pick('book')} />}
           </div>
           <AnimatePresence>
             {askTitle && (
@@ -109,15 +105,8 @@ export function UploadButtons({ only }: { only?: Kind }) {
                     if (title.trim()) input.current?.click()
                   }}
                 >
-                  <input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="Titolo del libro"
-                    aria-label="Titolo del libro"
-                    className="t-name grow"
-                    style={{ height: 50, borderRadius: 16, background: alpha(Palette.panel, 0.8), border: `1px solid ${Palette.line}`, padding: '0 14px', fontWeight: 400 }}
-                  />
-                  <Chip text="Scegli i file" active={title.trim() !== ''} color={accents('books')[0]} onClick={() => { if (title.trim()) input.current?.click() }} />
+                  <Field value={title} onChange={setTitle} placeholder="Titolo del libro" />
+                  <GoldButton text="Scegli i file" filled={title.trim() !== ''} onClick={() => { if (title.trim()) input.current?.click() }} />
                 </form>
               </motion.div>
             )}

@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { motion } from 'framer-motion'
-import { seedColors } from '../lib/colors.ts'
+import { DF, dominantColor, monogram } from '../lib/colors.ts'
 import type { Track } from '../../../shared/library.ts'
 import { tween } from './motion.ts'
 
@@ -17,47 +17,7 @@ function letterOf(seed: string): string {
   return ch ? ch.toUpperCase() : '♪'
 }
 
-function useSize<T extends HTMLElement>(): [React.RefObject<T>, { w: number; h: number }] {
-  const ref = useRef<T>(null)
-  const [size, setSize] = useState({ w: 0, h: 0 })
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, size]
-}
-
-/** A cover drawn with the album colors: gradient, rings and the first letter (Ui.kt GeneratedArt). */
-function GeneratedArt({ seed }: { seed: string }) {
-  const [a, b] = seedColors(seed)
-  const [ref, { w, h }] = useSize<HTMLDivElement>()
-  const gid = useId()
-  const m = Math.min(w, h)
-  return (
-    <div ref={ref} className="fill">
-      {w > 0 && (
-        <svg width={w} height={h} style={{ display: 'block', position: 'absolute', inset: 0 }} aria-hidden>
-          <defs>
-            <linearGradient id={gid} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={w} y2={h}>
-              <stop offset="0" stopColor={a} />
-              <stop offset="1" stopColor={b} />
-            </linearGradient>
-          </defs>
-          <rect width={w} height={h} fill={`url(#${gid})`} />
-          {[1, 2, 3, 4, 5].map((i) => (
-            <circle key={i} cx={w * 0.82} cy={h * 0.85} r={m * 0.18 * i} fill="none" stroke="rgba(255,255,255,0.10)" strokeWidth={m * 0.025} />
-          ))}
-        </svg>
-      )}
-      <div style={{ position: 'absolute', left: 10, top: 4, color: 'rgba(255,255,255,0.92)', fontWeight: 900, fontSize: 30, lineHeight: 'normal' }}>{letterOf(seed)}</div>
-    </div>
-  )
-}
-
-/** The track's cover, or one drawn with the album colors (Ui.kt Artwork). [radius] is the shape. */
+/** The track's cover, or a monogram on a gradient from its name (Ui.kt Artwork). [radius] is the shape. */
 export function Artwork({ track, seed, style, radius, className }: {
   track: Track | null
   seed: string
@@ -69,8 +29,8 @@ export function Artwork({ track, seed, style, radius, className }: {
   const [loaded, setLoaded] = useState<number | null>(null)
   const show = id != null && !missing.has(id)
   return (
-    <div className={className} style={{ position: 'relative', overflow: 'hidden', borderRadius: radius, flexShrink: 0, ...style }}>
-      <GeneratedArt seed={seed} />
+    <div className={className} style={{ position: 'relative', overflow: 'hidden', borderRadius: radius, flexShrink: 0, containerType: 'size', ...style }}>
+      <div className="fill center" aria-hidden style={{ background: monogram(seed), font: '800 46cqmin/1 var(--display)', color: DF.text }}>{letterOf(seed)}</div>
       {show && (
         <motion.img
           key={id}
@@ -91,6 +51,49 @@ export function Artwork({ track, seed, style, radius, className }: {
           style={{ objectFit: 'cover', width: '100%', height: '100%' }}
         />
       )}
+      <div className="fill" style={{ borderRadius: 'inherit', border: '1px solid var(--line)' }} />
+    </div>
+  )
+}
+
+const accents = new Map<number, string>()
+
+/** The accent of the cover, only for the player and the detail page; gold without a cover (Ui.kt rememberAccent). */
+export function useAccent(track: Track | null | undefined): string {
+  const id = track?.id ?? null
+  const [accent, setAccent] = useState(() => (id != null && accents.get(id)) || DF.primary)
+  useEffect(() => {
+    if (id == null) return setAccent(DF.primary)
+    const known = accents.get(id)
+    if (known) return setAccent(known)
+    let on = true
+    const done = (c: string | null) => {
+      accents.set(id, c ?? DF.primary)
+      if (on) setAccent(c ?? DF.primary)
+    }
+    const img = new Image()
+    img.onload = () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 32
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      ctx.drawImage(img, 0, 0, 32, 32)
+      done(dominantColor(ctx.getImageData(0, 0, 32, 32).data))
+    }
+    // No cover, or no connection: gold for now, asked again next time.
+    img.onerror = () => { if (on) setAccent(DF.primary) }
+    img.src = `/api/cover/${id}`
+    return () => { on = false }
+  }, [id])
+  return accent
+}
+
+/** The blurred cover with a halo of the accent, fading into the background (Screens.kt HeroBackdrop). */
+export function HeroBackdrop({ track, seed, accent }: { track: Track | null; seed: string; accent: string }) {
+  const fade = 'linear-gradient(180deg, #000 60%, transparent)'
+  return (
+    <div className="fill" style={{ overflow: 'hidden', pointerEvents: 'none', maskImage: fade, WebkitMaskImage: fade }}>
+      {track && <Artwork track={track} seed={seed} radius={0} style={{ position: 'absolute', inset: -40, opacity: 0.55, filter: 'blur(60px)' }} />}
+      <div className="fill" style={{ background: `linear-gradient(180deg, #05050559, #050505cc), radial-gradient(circle at 50% 30%, ${accent}38, transparent 90%)` }} />
     </div>
   )
 }

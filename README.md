@@ -8,10 +8,10 @@
 
 Un lettore musicale nativo per Android, semplice e pieno di animazioni.
 
-<a href="https://github.com/carellice/d-music/releases/latest"><img src="https://img.shields.io/github/v/release/carellice/d-music?label=Scarica%20APK&style=for-the-badge&color=FF5E7E&labelColor=0B0918" alt="Scarica l'APK"></a>
+<a href="https://github.com/carellice/d-music/releases/latest"><img src="https://img.shields.io/github/v/release/carellice/d-music?label=Scarica%20APK&style=for-the-badge&color=FFD84D&labelColor=050505" alt="Scarica l'APK"></a>
 
-<img src="https://img.shields.io/badge/Android-8.0%2B-C850FF?style=flat-square&labelColor=0B0918" alt="Android 8.0+">
-<img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-C850FF?style=flat-square&labelColor=0B0918" alt="Kotlin e Jetpack Compose">
+<img src="https://img.shields.io/badge/Android-8.0%2B-FFB800?style=flat-square&labelColor=050505" alt="Android 8.0+">
+<img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-FFB800?style=flat-square&labelColor=050505" alt="Kotlin e Jetpack Compose">
 
 </div>
 
@@ -26,18 +26,18 @@ Un lettore musicale nativo per Android, semplice e pieno di animazioni.
 
 - **Interruzioni degli audiolibri su Android**. Quando il navigatore o una notifica richiedono temporaneamente il controllo dell’audio, il capitolo si ferma e riparte quando Android restituisce il controllo. Una perdita permanente del controllo lascia il libro in pausa. I suoni che non richiedono il focus audio possono sovrapporsi.
 
-- **Due sezioni separate**: Musica e Audiolibri, con un selettore a pillola che scorre e colori diversi per ciascuna.
+- **Due sezioni separate**: Musica e Audiolibri, nella barra in basso insieme a Info, con un indicatore che scorre da una all'altra.
 - **Musica**: brani, artisti, album, cartelle e playlist, ricerca istantanea, riproduzione casuale e ripetizione.
 - **Coda**: scorri un brano verso destra per farlo partire subito dopo (anche col casuale). Tenendolo premuto: aggiungi in coda, a una playlist, vai all'album o all'artista. Dal lettore apri la coda per saltare a un brano, toglierlo o riordinarla trascinando.
 - **Audiolibri**: ogni libro ricorda il capitolo e il punto in cui eri rimasto, con "Continua ad ascoltare", salti di 30 secondi, velocità da 0,8× a 2×, audio boost fino al 200% per le voci troppo basse e timer di spegnimento.
 - **Riconoscimento automatico**: sono audiolibri i file nella cartella `Audiobooks` o `Audiolibri` del telefono, i file `.m4b` e quelli marcati come audiolibro. Un album finito nel posto sbagliato si sposta con un tocco («È un audiolibro» / «Sposta nella musica») o tenendolo premuto.
 - **Riproduzione in background** con notifica, comandi delle cuffie e schermata di blocco. Si ferma da sola se stacchi le cuffie.
 - **Modalità server** (facoltativa): collega l'app al tuo server D Music su CasaOS per ascoltare in streaming la musica del server, con gli stessi progressi della versione web e **Salva offline** per album e libri. Info → Server.
-- **Aggiornamenti dall'app**: tocca l'icona in alto a destra, D Music legge l'ultima release di questa repository, scarica l'APK e lo installa. Quando c'è una versione nuova compare un avviso in Home.
+- **Aggiornamenti dall'app**: apri Info dalla barra in basso, D Music legge l'ultima release di questa repository, scarica l'APK e lo installa. Quando c'è una versione nuova compare un avviso in Home.
 
 ## Animazioni
 
-La D del logo che si disegna onda dopo onda all'apertura, nebulose di sfondo che si muovono e cambiano colore con la sezione, vinile che gira con la copertina mentre suona, barra di avanzamento a onda che ondeggia a tempo, copertina del libro che respira, pulsante play che pulsa e si trasforma in pausa, righe che entrano a cascata, pressioni a molla ovunque. Gli album senza copertina ne ricevono una disegnata con i loro colori.
+La D del logo che si disegna onda dopo onda all'apertura, nebulose di sfondo dorate che si muovono, con un pulviscolo che sale, vinile che gira con la copertina mentre suona, barra di avanzamento a onda che ondeggia a tempo, copertina del libro che respira, pulsante play che pulsa e si trasforma in pausa, righe che entrano a cascata, pressioni a molla ovunque. Gli album senza copertina ne ricevono una disegnata con i loro colori.
 
 ## Installazione
 

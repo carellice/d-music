@@ -1,8 +1,14 @@
+import { still } from './clock.ts'
+
 type Spring = { type: 'spring'; stiffness: number; damping: number; mass: number }
 type Tween = { type: 'tween'; duration: number; ease: [number, number, number, number] | 'linear'; delay?: number }
 
+/** Compose FastOutSlowInEasing. First: with reduced motion spring() needs it while this file loads. */
+export const fastOutSlowIn: [number, number, number, number] = [0.4, 0, 0.2, 1]
+
 /** Compose spring(dampingRatio, stiffness) as a framer-motion transition (mass 1). */
-export function spring(dampingRatio = 1, stiffness = 1500): Spring {
+export function spring(dampingRatio = 1, stiffness = 1500): Spring | Tween {
+  if (still) return tween(0)
   return { type: 'spring', stiffness, damping: 2 * dampingRatio * Math.sqrt(stiffness), mass: 1 }
 }
 
@@ -13,11 +19,14 @@ export const Damping = { NoBouncy: 1, LowBouncy: 0.75, MediumBouncy: 0.5, HighBo
 /** fadeIn(), slideIn(), scaleIn(), expandVertically() without a spec: spring(stiffness = MediumLow). */
 export const enterDefault = spring(1, Stiffness.MediumLow)
 
-/** Compose FastOutSlowInEasing. */
-export const fastOutSlowIn: [number, number, number, number] = [0.4, 0, 0.2, 1]
-
 export function tween(durationMs: number, ease: [number, number, number, number] | 'linear' = fastOutSlowIn, delayMs = 0): Tween {
-  return { type: 'tween', duration: durationMs / 1000, ease, ...(delayMs ? { delay: delayMs / 1000 } : {}) }
+  return { type: 'tween', duration: still ? 0 : durationMs / 1000, ease, ...(delayMs && !still ? { delay: delayMs / 1000 } : {}) }
+}
+
+/** Curves of the design system. */
+export const ease = {
+  reveal: [0.22, 0.78, 0.16, 1] as [number, number, number, number],
+  letter: [0.16, 0.86, 0.24, 1] as [number, number, number, number],
 }
 
 /** Raw pixels in the Compose code (graphicsLayer, Canvas, drag) are device pixels: 2.75 per dp on the reference phone. */
@@ -48,21 +57,4 @@ export function pingPong(ms: number, durationMs: number, from: number, to: numbe
   const forward = Math.floor(cycle) % 2 === 0
   const f = ease(cycle % 1)
   return from + (to - from) * (forward ? f : 1 - f)
-}
-
-/** A Compose spring as a CSS linear() easing and its duration, for the many rows that appear on screen. */
-export function cssSpring(dampingRatio: number, stiffness: number): { easing: string; ms: number } {
-  const w = Math.sqrt(stiffness)
-  const z = dampingRatio
-  const x = (t: number) => {
-    if (z < 1) {
-      const wd = w * Math.sqrt(1 - z * z)
-      return 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t))
-    }
-    return 1 - Math.exp(-w * t) * (1 + w * t)
-  }
-  let end = 0.05
-  while (end < 5 && !(Math.abs(1 - x(end)) < 0.002 && Math.abs(1 - x(end + 0.05)) < 0.002)) end += 0.01
-  const points = Array.from({ length: 41 }, (_, i) => x((end * i) / 40).toFixed(4))
-  return { easing: `linear(${points.join(', ')})`, ms: Math.round(end * 1000) }
 }

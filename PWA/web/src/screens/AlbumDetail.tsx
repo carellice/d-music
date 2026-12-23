@@ -1,19 +1,19 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
-import { accents, alpha, Palette } from '../lib/colors.ts'
+import { useState, type ReactNode } from 'react'
+import { motion } from 'framer-motion'
+import { alpha, DF } from '../lib/colors.ts'
 import { back, deletePlaylist, moveToBooks, moveToMusic } from '../lib/store.ts'
 import { currentTrack, playBook, playSongs, progress, usePlayer } from '../lib/player.ts'
 import { formatLong, formatTime } from '../../../shared/format.ts'
 import { isAlbum, type Album } from '../../../shared/library.ts'
 import { openTrackMenu, SwipeToPlayNext } from './Queue.tsx'
-import { Artwork } from '../components/Artwork.tsx'
-import { Appear, Bouncy, Chip, EqBars, Gap, Icon, IconBtn, ProgressLine } from '../components/ui.tsx'
-import { Damping, spring, Stiffness } from '../components/motion.ts'
+import { Artwork, HeroBackdrop, useAccent } from '../components/Artwork.tsx'
+import { Appear, Bouncy, Chip, EqBars, Gap, GoldButton, Icon, ProgressLine } from '../components/ui.tsx'
+import { ease, tween } from '../components/motion.ts'
 import { listBottom } from './Music.tsx'
 
-/** Album or audiobook: big cover that pops in, play button, the tracks (Screens.kt AlbumDetail). */
+/** Album or audiobook: cover over its own blur, play button, the tracks (Screens.kt AlbumDetail). */
 export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
-  const [a, b] = accents(book ? 'books' : 'music')
+  const accent = useAccent(album.tracks[0])
   const playingId = usePlayer((p) => currentTrack(p)?.id)
   const isPlaying = usePlayer((p) => p.isPlaying)
   // progress() reads the live position of the book that is playing.
@@ -21,82 +21,81 @@ export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
   const [chapter, done] = book ? progress(album) : [0, 0]
   const playlist = album.key.startsWith('pl:') ? album.key : null
   const [sure, setSure] = useState(false)
-  const pop = useMotionValue(0.7)
-  const popAlpha = useTransform(pop, (v) => Math.min(Math.max((v - 0.7) / 0.3, 0), 1))
-  useEffect(() => {
-    const c = animate(pop, 1, spring(Damping.MediumBouncy, Stiffness.Low))
-    return () => c.stop()
-  }, [album.key, pop])
   return (
     <div className="fill scroll" style={{ paddingBottom: listBottom }}>
-      <div className="row" style={{ padding: '6px 10px' }}>
-        <IconBtn icon="arrow_back" label="Indietro" onClick={back} />
-        <div className="grow" />
-        {isAlbum(album) && <Chip text={book ? 'Sposta nella musica' : 'È un audiolibro'} active={false} color={a} onClick={() => (book ? moveToMusic(album) : moveToBooks(album))} />}
-        {playlist && <Chip text={sure ? 'Tocca di nuovo per eliminare' : 'Elimina playlist'} active={sure} color={Palette.coral} onClick={() => (sure ? deletePlaylist(album) : setSure(true))} />}
-      </div>
-      <div className="column" style={{ padding: '0 20px', alignItems: 'center', textAlign: 'center' }}>
-        <motion.div style={{ marginTop: 8, width: 230, height: 230, scale: pop, opacity: popAlpha }}>
-          <Artwork track={album.tracks[0]} seed={album.title} radius={book ? 18 : 30} style={{ width: '100%', height: '100%' }} />
-        </motion.div>
-        <Gap h={22} />
-        <div className="t-hero clamp2" style={{ fontSize: 28 }}>{album.title}</div>
-        <Gap h={4} />
-        {/* Artists and playlists have the song count as subtitle, already written below. */}
-        {(isAlbum(album) || album.key.startsWith('folder:')) && (
-          <>
-            <div className="t-name" style={{ color: a }}>{album.artist}</div>
-            <Gap h={4} />
-          </>
-        )}
-        <div className="t-body">{album.tracks.length} {book ? 'capitoli' : album.tracks.length === 1 ? 'brano' : 'brani'} · {formatLong(album.durationMs)}</div>
-        {book && done > 0 && (
-          <>
-            <Gap h={16} />
-            <ProgressLine value={done} a={a} b={b} />
+      <div style={{ position: 'relative' }}>
+        <HeroBackdrop track={album.tracks[0] ?? null} seed={album.title} accent={accent} />
+        <div className="column status-pad" style={{ position: 'relative', alignItems: 'center', textAlign: 'center' }}>
+          <Bouncy press={0.92} onClick={back} label="Indietro" className="center" style={{ alignSelf: 'flex-start', margin: '8px 0 0 20px', width: 44, height: 44, borderRadius: '50%', background: '#11100dcc', border: '1px solid var(--line)' }}>
+            <Icon name="arrow_back" />
+          </Bouncy>
+          <motion.div key={album.key} initial={{ opacity: 0, scale: 0.86 }} animate={{ opacity: 1, scale: 1 }} transition={tween(620, ease.letter)}>
+            <Artwork track={album.tracks[0] ?? null} seed={album.title} radius={26} style={book ? { width: 190, height: 244 } : { width: 230, height: 230 }} />
+          </motion.div>
+          <div className="column" style={{ alignItems: 'center', width: '100%', padding: '22px 20px' }}>
+            <div className="t-display-s clamp2">{album.title}</div>
             <Gap h={6} />
-            <div className="t-small">{Math.round(done * 100)}% ascoltato</div>
-          </>
-        )}
-        <Gap h={18} />
-        <div className="row" style={{ gap: 12 }}>
-          <div style={{ borderRadius: 999, background: `linear-gradient(90deg, ${a}, ${b})` }}>
-            <Bouncy onClick={() => (book ? playBook(album) : playSongs(album.tracks, 0))} className="row" style={{ padding: '14px 26px' }}>
-              <Icon name="play_arrow" color="#fff" />
-              <Gap w={6} />
-              <div className="t-name" style={{ color: '#fff', fontWeight: 700 }}>
-                {!book ? 'Riproduci' : done > 0 ? `Riprendi · cap. ${chapter + 1}` : 'Inizia ad ascoltare'}
+            {/* Artists and playlists have the song count as subtitle, already written below. */}
+            {(isAlbum(album) || album.key.startsWith('folder:')) && (
+              <>
+                <div className="t-title-m" style={{ color: accent }}>{album.artist}</div>
+                <Gap h={4} />
+              </>
+            )}
+            <div className="t-body-m">{album.tracks.length} {book ? 'capitoli' : album.tracks.length === 1 ? 'brano' : 'brani'} · {formatLong(album.durationMs)}</div>
+            {book && done > 0 && (
+              <>
+                <Gap h={16} />
+                <ProgressLine value={done} accent={accent} />
+                <Gap h={6} />
+                <div className="t-body-s">{Math.round(done * 100)}% ascoltato</div>
+              </>
+            )}
+            <Gap h={20} />
+            {album.tracks.length > 0 && (
+              <div className="row" style={{ gap: 10, width: '100%' }}>
+                <GoldButton
+                  text={!book ? 'Riproduci' : done > 0 ? `Riprendi dal capitolo ${chapter + 1}` : 'Inizia ad ascoltare'}
+                  icon="play_arrow" accent={accent} style={{ flex: 1 }}
+                  onClick={() => (book ? playBook(album) : playSongs(album.tracks, 0))}
+                />
+                {!book && <GoldButton text="Casuale" icon="shuffle" filled={false} style={{ flex: 1 }} onClick={() => playSongs(album.tracks, Math.floor(Math.random() * album.tracks.length), true)} />}
               </div>
-            </Bouncy>
+            )}
+            <Gap h={12} />
+            {isAlbum(album) && <Chip text={book ? 'Sposta nella musica' : 'È un audiolibro'} icon={book ? 'music_note' : 'auto_stories'} active={false} onClick={() => (book ? moveToMusic(album) : moveToBooks(album))} />}
+            {playlist && <Chip text={sure ? 'Tocca di nuovo per eliminare' : 'Elimina playlist'} icon="delete" active={sure} accent={DF.error} onClick={() => (sure ? deletePlaylist(album) : setSure(true))} />}
+            {playlist && album.tracks.length === 0 && (
+              <>
+                <Gap h={18} />
+                <div className="t-body-m">Playlist vuota. Tieni premuto un brano e scegli «{album.title}» per aggiungerlo.</div>
+              </>
+            )}
           </div>
-          {!book && album.tracks.length > 0 && <Chip text="Casuale" active={false} color={a} onClick={() => playSongs(album.tracks, Math.floor(Math.random() * album.tracks.length), true)} />}
         </div>
-        <Gap h={18} />
-        {playlist && album.tracks.length === 0 && <div className="t-body">Playlist vuota. Tieni premuto un brano e scegli «{album.title}» per aggiungerlo.</div>}
       </div>
       {album.tracks.map((t, i) => {
         const current = t.id === playingId
         // Music rows: swipe for «Riproduci dopo», hold for the menu. In a playlist the same song can be there twice.
-        const wrap = (row: ReactNode) => (book ? row : <SwipeToPlayNext track={t} accent={a}>{row}</SwipeToPlayNext>)
+        const wrap = (row: ReactNode) => (book ? row : <SwipeToPlayNext track={t}>{row}</SwipeToPlayNext>)
         return (
           <Appear key={playlist ? i : t.id} index={i} className="lazy-row">
             {wrap(
-            <div style={{ padding: '0 10px' }}>
-            <div style={{ borderRadius: 14, background: current ? alpha(a, 0.13) : 'transparent' }}>
-              <Bouncy onClick={() => (book ? playBook(album, i) : playSongs(album.tracks, i))} onLongPress={book ? undefined : () => openTrackMenu(t, playlist)} className="row" style={{ padding: '12px 14px' }}>
-                <div className="row" style={{ width: 30, flexShrink: 0 }}>
-                  {current ? <EqBars playing={isPlaying} color={a} />
-                    : book && done > 0 && i < chapter ? <Icon name="check" size={18} color={a} />
-                    : <div className="t-small">{i + 1}</div>}
-                </div>
-                <div className="grow">
-                  <div className="t-name ellipsis" style={{ color: current ? a : Palette.text }}>{t.title}</div>
-                  {!book && t.artist !== album.artist && <div className="t-small ellipsis">{t.artist}</div>}
-                </div>
-                <div className="t-small">{formatTime(t.durationMs)}</div>
-              </Bouncy>
-            </div>
-            </div>,
+              <div style={{ padding: '0 10px' }}>
+                <Bouncy press={0.97} onClick={() => (book ? playBook(album, i) : playSongs(album.tracks, i))} onLongPress={book ? undefined : () => openTrackMenu(t, playlist)} className="row" style={{ padding: '13px 14px', borderRadius: 18, background: current ? alpha(accent, 0.14) : 'transparent' }}>
+                  <div className="row" style={{ width: 34, flexShrink: 0 }}>
+                    {current ? <EqBars playing={isPlaying} color={accent} />
+                      : book && done > 0 && i < chapter ? <Icon name="check" size={18} color={accent} />
+                      : <div className="t-body-m">{i + 1}</div>}
+                  </div>
+                  <div className="grow">
+                    <div className="t-title-m ellipsis" style={{ color: current ? accent : DF.text }}>{t.title}</div>
+                    {!book && t.artist !== album.artist && <div className="t-body-s ellipsis">{t.artist}</div>}
+                  </div>
+                  <Gap w={10} />
+                  <div className="t-body-s">{formatTime(t.durationMs)}</div>
+                </Bouncy>
+              </div>,
             )}
           </Appear>
         )
