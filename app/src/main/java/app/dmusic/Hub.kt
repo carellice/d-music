@@ -33,10 +33,7 @@ const val ALL = "\u0000all"
 
 class Hub(private val context: Context, private val scope: CoroutineScope) {
     val server = Server.get(context)
-    private val localPrefs = Prefs(context)
-    private val serverPrefs = Prefs(context, "dmusic_server", server)
-    /** In modalità server le preferenze sono quelle dell'account, sincronizzate con la PWA. */
-    val prefs: Prefs get() = if (server.config != null) serverPrefs else localPrefs
+    val prefs: Prefs get() = Prefs.of(context)
     /** Album e libri in download per l'ascolto offline: chiave → avanzamento 0..1. */
     var saving by mutableStateOf<Map<String, Float>>(emptyMap())
 
@@ -75,19 +72,13 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     /** Quando scatta il timer di spegnimento (tempo di SystemClock.elapsedRealtime), null se spento. */
     var sleepAt by mutableStateOf<Long?>(null)
     private var sleepJob: Job? = null
-    private var lastSave = 0L
-    private var lastSend = 0L
 
     val currentTrack: Track? get() = current?.mediaId?.split('|')?.getOrNull(1)?.toLongOrNull()?.let { library.byId[it] }
-    val isBook: Boolean get() = current?.mediaId?.startsWith("b|") == true
-    private val currentAlbumKey: String? get() = current?.mediaId?.split('|')?.getOrNull(2)
+    val isBook: Boolean get() = current?.isBook == true
+    private val currentAlbumKey: String? get() = current?.albumKey
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = sync()
-        override fun onIsPlayingChanged(playing: Boolean) {
-            if (!playing) saveSpot(force = true)
-        }
-        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = saveSpot(force = true)
     }
 
     fun connect() {
@@ -103,7 +94,6 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     }
 
     fun release() {
-        saveSpot(force = true)
         controller?.removeListener(listener)
         controller?.release()
         controller = null
@@ -143,7 +133,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
 
     suspend fun connectServer(url: String, username: String, password: String, invite: String?) {
         server.connect(url, username, password, invite)
-        serverPrefs.clear()
+        Prefs.server(context).clear()
         switchedMode()
     }
 
@@ -305,28 +295,11 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
         else removeMediaItems(currentMediaItemIndex + 1, mediaItemCount)
     }
 
-    /** Chiamato di continuo mentre l'app è visibile: posizione e salvataggio del punto nei libri. */
+    /** Chiamato di continuo mentre l'app è visibile. */
     fun tick() {
         val c = controller ?: return
         position = c.currentPosition
         duration = c.duration.takeIf { it > 0 } ?: currentTrack?.durationMs ?: 0L
-        saveSpot(force = false)
-    }
-
-    private fun saveSpot(force: Boolean) {
-        val c = controller ?: return
-        // Coda vuota (dopo Stop): non c'è un punto da salvare, scriverebbe capitolo 1 da capo.
-        if (!isBook || c.mediaItemCount == 0) return
-        val now = SystemClock.elapsedRealtime()
-        // In pausa non si riscrive: il punto può essere arrivato nel frattempo dal server.
-        if (!force && (now - lastSave < 4000 || !c.isPlaying)) return
-        lastSave = now
-        currentAlbumKey?.let { prefs.saveSpot(it, c.currentMediaItemIndex, c.currentPosition) }
-        // Al server ogni 15 secondi, o subito a pausa e cambio capitolo.
-        if (server.config != null && (force || now - lastSend > 15_000)) {
-            lastSend = now
-            scope.launch { runCatching { server.flush() } }
-        }
     }
 
     private fun Track.toItem(book: Boolean): MediaItem = MediaItem.Builder()
@@ -345,7 +318,6 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     fun playSongs(tracks: List<Track>, start: Int, shuffled: Boolean = false) {
         val c = controller ?: return
         if (tracks.isEmpty()) return
-        saveSpot(force = true)
         c.setMediaItems(tracks.map { it.toItem(false) }, start.coerceIn(0, tracks.lastIndex), 0L)
         c.shuffleModeEnabled = shuffled
         c.setPlaybackParameters(PlaybackParameters(1f))
@@ -362,7 +334,6 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
             c.play()
             return
         }
-        if (currentAlbumKey != book.key) saveSpot(force = true)
         val spot = prefs.spot(book.key)
         val start = chapter ?: spot?.chapter ?: 0
         val pos = if (chapter == null || chapter == spot?.chapter) spot?.positionMs ?: 0L else 0L
@@ -394,10 +365,9 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** Stop: salva il punto del libro, ferma tutto e toglie la coda, così spariscono lettore e notifica. */
+    /** Stop: ferma tutto e toglie la coda, così spariscono lettore e notifica. Il punto del libro lo salva il servizio. */
     fun stop() {
         val c = controller ?: return
-        saveSpot(force = true)
         sleepJob?.cancel()
         sleepAt = null
         playerOpen = false

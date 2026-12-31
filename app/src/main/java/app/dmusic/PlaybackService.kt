@@ -23,13 +23,20 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlin.math.log10
 import kotlin.math.roundToInt
+
+internal val MediaItem.isBook: Boolean get() = mediaId.startsWith("b|")
+internal val MediaItem.albumKey: String? get() = mediaId.split('|').getOrNull(2)
 
 /** Il lettore vive qui: continua a suonare con lo schermo spento, con notifica e comandi delle cuffie. */
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var bookFocus: BookFocus? = null
+    private var bookProgress: BookProgress? = null
+    private val scope = MainScope()
     // ExoPlayer also pauses on unplug. Cancel any pending narration restart
     // when the player was already paused for a navigation prompt.
     private val unplug = object : android.content.BroadcastReceiver() {
@@ -67,6 +74,9 @@ class PlaybackService : MediaSessionService() {
         val focus = BookFocus(this, player)
         bookFocus = focus
         player.addListener(focus)
+        val progress = BookProgress(this, player, scope)
+        bookProgress = progress
+        player.addListener(progress)
         androidx.core.content.ContextCompat.registerReceiver(
             this, unplug, android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -158,6 +168,9 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         unregisterReceiver(unplug)
         bookFocus = null
+        bookProgress?.close()
+        bookProgress = null
+        scope.cancel()
         enhancer?.release()
         enhancer = null
         session?.run {

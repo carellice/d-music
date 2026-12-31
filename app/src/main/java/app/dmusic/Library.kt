@@ -216,6 +216,13 @@ class Prefs(context: Context, name: String = "dmusic", private val server: Serve
 
     fun clear() = sp.edit().clear().commit()
 
+    companion object {
+        fun server(context: Context) = Prefs(context, "dmusic_server", Server.get(context))
+
+        /** In modalità server le preferenze sono quelle dell'account, sincronizzate con la PWA. */
+        fun of(context: Context) = if (Server.get(context).config != null) server(context) else Prefs(context)
+    }
+
     /** Le preferenze arrivate dal server, tranne quelle [waiting] ancora da mandare. True se musica/libri sono cambiati. */
     fun applyServer(prefs: JSONObject, waiting: Set<String>): Boolean {
         fun set(key: String) = prefs.optString(key).takeIf { it.isNotEmpty() }
