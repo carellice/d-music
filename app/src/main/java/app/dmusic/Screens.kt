@@ -1123,43 +1123,9 @@ fun InfoScreen(hub: Hub) {
             }
         }
         ServerSection(hub, Modifier.reveal(2).fillMaxWidth().card().padding(18.dp))
-        VoiceSection(Modifier.reveal(3).fillMaxWidth().card().padding(18.dp))
-        GoldButton("Codice su GitHub", Icons.Rounded.Code, Modifier.reveal(4).fillMaxWidth(), filled = false) {
+        GoldButton("Codice su GitHub", Icons.Rounded.Code, Modifier.reveal(3).fillMaxWidth(), filled = false) {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/carellice/d-music")))
         }
-    }
-}
-
-/** Info → Comandi vocali: cosa dire all'assistente e cosa aspettarsi. */
-@Composable
-private fun VoiceSection(modifier: Modifier) {
-    Column(modifier) {
-        SectionHeader("Comandi vocali", "Musica e audiolibri con Gemini o l'Assistente Google")
-        Gap(h = 14.dp)
-        Text("Di' «Hey Google», poi per esempio:", style = Type.bodyM)
-        listOf(
-            "«Metti Thriller su D Music»" to "Un brano, un artista, un album o una tua playlist",
-            "«Metti l'audiolibro Dune su D Music»" to "Riparte da dove eri rimasto",
-            "«Riprendi l'audiolibro su D Music»" to "L'ultimo che stavi ascoltando",
-            "«Metti la musica su D Music»" to "Tutti i tuoi brani, in ordine casuale",
-            "«Pausa», «Continua», «Prossimo brano»" to "Mentre D Music sta suonando",
-        ).forEach { (say, does) ->
-            Gap(h = 12.dp)
-            Text(say, style = Type.labelL)
-            Text(does, style = Type.bodyM)
-        }
-        Gap(h = 16.dp)
-        Text(
-            "L'assistente passa a D Music le parole che hai detto; D Music cerca il titolo più simile nella tua libreria e lo fa partire, anche ad app chiusa. " +
-                "Di' sempre «su D Music», altrimenti può rispondere un'altra app. Se più cose hanno lo stesso nome, aggiungi «album», «playlist» o «audiolibro».",
-            style = Type.bodyM,
-        )
-        Gap(h = 10.dp)
-        Text(
-            "Sul telefono è Gemini a decidere se passare la richiesta a D Music: se risponde che non può farlo, dipende da Google. " +
-                "In auto passa da Android Auto: nelle sue impostazioni sviluppatore attiva «Origini sconosciute», così D Music compare.",
-            style = Type.bodyM,
-        )
     }
 }
 

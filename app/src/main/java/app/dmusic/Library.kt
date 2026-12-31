@@ -49,12 +49,6 @@ class Library(val songs: List<Track>, val albums: List<Album>, val books: List<A
         }.sortedBy { it.title.lowercase() }
     }
 
-    /** Una playlist può essere vuota: la copertina la disegna Artwork dal nome. */
-    fun playlists(prefs: Prefs): List<Album> = prefs.playlists.map { (name, ids) ->
-        val tracks = ids.mapNotNull { byId[it] }
-        Album("pl:$name", name, "${tracks.size} ${if (tracks.size == 1) "brano" else "brani"}", tracks)
-    }
-
     companion object {
         val Empty = Library(emptyList(), emptyList(), emptyList())
     }
@@ -221,13 +215,6 @@ class Prefs(context: Context, name: String = "dmusic", private val server: Serve
         }
 
     fun clear() = sp.edit().clear().commit()
-
-    companion object {
-        fun server(context: Context) = Prefs(context, "dmusic_server", Server.get(context))
-
-        /** In modalità server le preferenze sono quelle dell'account, sincronizzate con la PWA. */
-        fun of(context: Context) = if (Server.get(context).config != null) server(context) else Prefs(context)
-    }
 
     /** Le preferenze arrivate dal server, tranne quelle [waiting] ancora da mandare. True se musica/libri sono cambiati. */
     fun applyServer(prefs: JSONObject, waiting: Set<String>): Boolean {
