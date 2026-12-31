@@ -112,8 +112,8 @@ private val listBottom = 230.dp
 private val pagePad = 20.dp
 
 /** Pagina ↔ dettaglio: il dettaglio sale piano, la pagina torna da dietro. */
-private fun <T> detailTransition(open: (T) -> Boolean): AnimatedContentTransitionScope<T>.() -> ContentTransform = {
-    if (open(targetState)) (slideInVertically(tween(520, easing = Motion.Reveal)) { (it * 0.07f).toInt() } + fadeIn(tween(360))) togetherWith fadeOut(tween(200))
+private fun <T> detailTransition(open: (from: T, to: T) -> Boolean): AnimatedContentTransitionScope<T>.() -> ContentTransform = {
+    if (open(initialState, targetState)) (slideInVertically(tween(520, easing = Motion.Reveal)) { (it * 0.07f).toInt() } + fadeIn(tween(360))) togetherWith fadeOut(tween(200))
     else (scaleIn(tween(460, easing = Motion.Reveal), 0.97f) + fadeIn(tween(360))) togetherWith
         (slideOutVertically(tween(300, easing = Motion.Standard)) { (it * 0.07f).toInt() } + fadeOut(tween(200)))
 }
@@ -219,8 +219,15 @@ fun MusicScreen(hub: Hub) {
     // Fuori dalla transizione: tornando da un album si ritrovano la posizione e la ricerca.
     val list = rememberLazyListState()
     val query = rememberSaveable { mutableStateOf("") }
-    AnimatedContent(hub.openAlbum, contentKey = { it?.key }, transitionSpec = detailTransition { it != null }, label = "music") { album ->
-        if (album == null) MusicHome(hub, list, query) else AlbumDetail(hub, album, book = false)
+    // Anche una cartella ritrova la sua posizione, tornando da una sottocartella.
+    val lists = remember { mutableMapOf<String, LazyListState>() }
+    if (hub.openAlbum == null) lists.clear()
+    AnimatedContent(
+        hub.openAlbum, contentKey = { it?.key },
+        // Quello da cui si apre un altro resta sotto; quello che si chiude non c'è più.
+        transitionSpec = detailTransition { from, to -> to != null && (from == null || hub.openAlbums.any { it.key == from.key }) }, label = "music",
+    ) { album ->
+        if (album == null) MusicHome(hub, list, query) else AlbumDetail(hub, album, book = false, remember { lists.getOrPut(album.key) { LazyListState() } })
     }
 }
 
@@ -245,7 +252,8 @@ private fun MusicHome(hub: Hub, list: LazyListState, search: MutableState<String
             MusicTab.Songs -> emptyList()
             MusicTab.Artists -> lib.artists
             MusicTab.Albums -> lib.albums
-            MusicTab.Folders -> lib.folders
+            // Senza ricerca solo le cartelle principali; la ricerca trova anche le sottocartelle.
+            MusicTab.Folders -> if (q.isEmpty()) lib.folders else lib.folders.flatMap { it.withSubfolders() }
             MusicTab.Playlists -> hub.playlists
         }.filter { q.isEmpty() || it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true) }
     }
@@ -285,7 +293,16 @@ private fun MusicHome(hub: Hub, list: LazyListState, search: MutableState<String
             }
         } else {
             if (tab == MusicTab.Playlists) item { NewPlaylistRow(hub, "Nome della nuova playlist", null, Modifier.padding(horizontal = pagePad).padding(bottom = 12.dp)) {} }
-            itemsIndexed(groups, key = { _, it -> it.key }) { i, g -> GroupRow(hub, g, i, tab) }
+            itemsIndexed(groups, key = { _, it -> it.key }) { i, g ->
+                GroupRow(
+                    hub, g, i, tab,
+                    when {
+                        tab == MusicTab.Albums -> "${g.artist} · ${g.tracks.size} brani"
+                        tab == MusicTab.Folders && q.isEmpty() -> g.contents
+                        else -> g.artist
+                    },
+                )
+            }
         }
         if (if (tab == MusicTab.Songs) songs.isEmpty() else groups.isEmpty() && tab != MusicTab.Playlists) item {
             Text("Niente da mostrare", style = Type.bodyM, modifier = Modifier.padding(pagePad))
@@ -293,9 +310,16 @@ private fun MusicHome(hub: Hub, list: LazyListState, search: MutableState<String
     }
 }
 
+/** Cosa c'è in una cartella: «3 cartelle · 40 brani». */
+private val Album.contents: String
+    get() = listOfNotNull(
+        folders.size.takeIf { it > 0 }?.let { "$it ${if (it == 1) "cartella" else "cartelle"}" },
+        "${tracks.size} ${if (tracks.size == 1) "brano" else "brani"}",
+    ).joinToString(" · ")
+
 /** Una riga di artista, album, cartella o playlist. */
 @Composable
-private fun GroupRow(hub: Hub, g: Album, index: Int, tab: MusicTab) {
+private fun GroupRow(hub: Hub, g: Album, index: Int, tab: MusicTab, subtitle: String) {
     Row(
         Modifier.reveal(index).padding(horizontal = pagePad, vertical = 5.dp).fillMaxWidth()
             .bouncy(onLongPress = if (g.isAlbum) ({ hub.moveToBooks(g) }) else null, pressedScale = 0.97f) { hub.openAlbum = g }
@@ -308,10 +332,7 @@ private fun GroupRow(hub: Hub, g: Album, index: Int, tab: MusicTab) {
         Gap(w = 14.dp)
         Column(Modifier.weight(1f)) {
             Text(g.title, style = Type.titleM, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (tab == MusicTab.Albums) "${g.artist} · ${g.tracks.size} brani" else g.artist,
-                style = Type.bodyM, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Text(subtitle, style = Type.bodyM, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = DF.Muted)
     }
@@ -397,20 +418,20 @@ private fun SwipeToPlayNext(onSwipe: () -> Unit, modifier: Modifier = Modifier, 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AlbumDetail(hub: Hub, album: Album, book: Boolean) {
+fun AlbumDetail(hub: Hub, album: Album, book: Boolean, list: LazyListState = rememberLazyListState()) {
     val accent = rememberAccent(album.cover)
     val playingId = hub.currentTrack?.id
     val playlist = album.key.takeIf { it.startsWith("pl:") }
     val (chapter, done) = if (book) hub.progress(album) else 0 to 0f
     val pop = remember { Animatable(0f) }
     LaunchedEffect(album.key) { pop.animateTo(1f, tween(620, easing = Motion.Letter)) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = listBottom)) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = listBottom)) {
         item {
             Box {
                 HeroBackdrop(album.cover, album.title, accent, Modifier.matchParentSize())
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = pagePad), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        BackButton { if (book) hub.openBook = null else hub.openAlbum = null }
+                        BackButton { if (book) hub.openBook = null else hub.closeAlbum() }
                     }
                     Artwork(
                         album.cover, album.title,
@@ -472,8 +493,10 @@ fun AlbumDetail(hub: Hub, album: Album, book: Boolean) {
                 }
             }
         }
+        itemsIndexed(album.folders, key = { _, it -> it.key }) { i, f -> GroupRow(hub, f, i, MusicTab.Folders, f.contents) }
+        if (album.folders.isNotEmpty()) item { Gap(h = 12.dp) }
         // In una playlist lo stesso brano può esserci due volte: la chiave è la posizione.
-        itemsIndexed(album.tracks, key = { i, it -> if (playlist != null) "$i" else it.id }) { i, t ->
+        itemsIndexed(album.own, key = { i, it -> if (playlist != null) "$i" else it.id }) { i, t ->
             if (book) TrackLine(hub, album, i, t, t.id == playingId, true, chapter, done, accent, Modifier.reveal(i))
             else SwipeToPlayNext({ hub.playNext(t) }, Modifier.reveal(i)) {
                 TrackLine(hub, album, i, t, t.id == playingId, false, chapter, done, accent, Modifier, onLongPress = { hub.trackMenu = t to playlist })
@@ -544,7 +567,7 @@ private fun TrackLine(
 @Composable
 fun BooksScreen(hub: Hub) {
     val grid = rememberLazyGridState()
-    AnimatedContent(hub.openBook, contentKey = { it?.key }, transitionSpec = detailTransition { it != null }, label = "books") { book ->
+    AnimatedContent(hub.openBook, contentKey = { it?.key }, transitionSpec = detailTransition { _, to -> to != null }, label = "books") { book ->
         if (book == null) BooksHome(hub, grid) else AlbumDetail(hub, book, book = true)
     }
 }

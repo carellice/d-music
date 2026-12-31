@@ -23,8 +23,13 @@ data class Track(
     val path: String,
 )
 
-/** Un album di musica o un audiolibro: i brani sono i capitoli, in ordine. */
-data class Album(val key: String, val title: String, val artist: String, val tracks: List<Track>) {
+/**
+ * Un album di musica o un audiolibro: i brani sono i capitoli, in ordine. Una cartella ha anche le sue sottocartelle
+ * ([folders]): i loro brani sono in [tracks], dopo quelli che stanno direttamente nella cartella ([own]).
+ */
+data class Album(val key: String, val title: String, val artist: String, val tracks: List<Track>, val folders: List<Album> = emptyList()) {
+    val own: List<Track> get() = tracks.dropLast(folders.sumOf { it.tracks.size })
+    fun withSubfolders(): List<Album> = listOf(this) + folders.flatMap { it.withSubfolders() }
     val durationMs: Long get() = tracks.sumOf { it.durationMs }
     val cover: Track? get() = tracks.firstOrNull()
     /** Un album vero (chiave = id dell'album): solo questi si spostano tra musica e audiolibri o si salvano offline. */
@@ -41,16 +46,29 @@ class Library(val songs: List<Track>, val albums: List<Album>, val books: List<A
         }.sortedBy { it.title.lowercase() }
     }
 
-    /** I brani di ogni cartella del telefono (o del server), nell'ordine dei nomi dei file. Sottotitolo: la cartella sopra. */
+    /** Le cartelle principali del telefono (o del server), con dentro le loro sottocartelle. */
     val folders: List<Album> by lazy {
-        songs.groupBy { File(it.path).parent.orEmpty() }.map { (dir, list) ->
-            val f = File(dir)
-            Album("folder:$dir", f.name.ifBlank { "/" }, f.parent.orEmpty().removePrefix("/storage/emulated/0/"), list.sortedBy { naturalKey(it.path) })
-        }.sortedBy { it.title.lowercase() }
+        var top = songs.groupBy { volume.find(it.path)?.value.orEmpty() }.flatMap { (root, list) ->
+            val f = folder(root, list)
+            if (f.own.isEmpty()) f.folders else f.folders + Album(f.key, "Senza cartella", "/", f.own)
+        }
+        // Se è tutto in «Music», le cartelle principali sono quelle che ci stanno dentro.
+        while (top.size == 1 && top[0].own.isEmpty()) top = top[0].folders
+        top.sortedBy { naturalKey(it.title) }
+    }
+
+    /** La cartella [dir], dove [list] sono tutti i brani che contiene a ogni livello. Sottotitolo: la cartella sopra. */
+    private fun folder(dir: String, list: List<Track>): Album {
+        val (own, deeper) = list.partition { it.path.lastIndexOf('/') <= dir.length }
+        val folders = deeper.groupBy { it.path.substring(0, it.path.indexOf('/', dir.length + 1)) }.map { (d, l) -> folder(d, l) }.sortedBy { naturalKey(it.title) }
+        val above = "${dir.substringBeforeLast('/')}/".removePrefix("/storage/emulated/0/").trimEnd('/').ifEmpty { "/" }
+        return Album("folder:$dir", dir.substringAfterLast('/'), above, own.sortedBy { naturalKey(it.path) } + folders.flatMap { it.tracks }, folders)
     }
 
     companion object {
         val Empty = Library(emptyList(), emptyList(), emptyList())
+        /** La memoria del telefono e le schede SD: le cartelle principali stanno lì dentro. */
+        private val volume = Regex("^/storage/(emulated/\\d+|[0-9A-F]{4}-[0-9A-F]{4})(?=/)")
     }
 }
 

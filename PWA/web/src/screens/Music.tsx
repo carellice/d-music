@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { alpha, DF } from '../lib/colors.ts'
 import { albumByKey, moveToBooks, musicTabs, open, set, useStore, type MusicTab } from '../lib/store.ts'
 import { currentTrack, playSongs, usePlayer } from '../lib/player.ts'
 import { formatTime } from '../../../shared/format.ts'
-import { isAlbum, playlistsOf, type Album, type Track } from '../../../shared/library.ts'
+import { folderContents, isAlbum, playlistsOf, withSubfolders, type Album, type Track } from '../../../shared/library.ts'
 import { Artwork } from '../components/Artwork.tsx'
 import { AnimatedHeadline, Appear, Bouncy, Chip, EmptyState, EqBars, Field, Gap, GoldButton, Icon, Loading, SectionHeader, type IconName } from '../components/ui.tsx'
 import { NewPlaylistRow, openTrackMenu, SwipeToPlayNext } from './Queue.tsx'
@@ -23,13 +23,18 @@ export function MusicScreen() {
   const lists = useStore((s) => s.prefs.playlists)
   // A playlist is built again on every read: look it up only when what it comes from changes.
   const album = useMemo(() => albumByKey(key), [key, lib, lists])
+  // Going back from a subfolder to its folder is a return, not an opening.
+  const depth = useStore((s) => (s.openAlbum ? s.below.length + 1 : 0))
+  const move = useRef({ depth, opening: depth > 0 })
+  if (move.current.depth !== depth) move.current = { depth, opening: depth > move.current.depth }
+  const opening = move.current.opening
   return (
     <div className="fill" style={{ overflow: 'clip' }}>
-      <AnimatePresence initial={false} custom={key != null}>
+      <AnimatePresence initial={false} custom={opening}>
         <motion.div
           key={album?.key ?? 'home'}
           className="fill"
-          custom={key != null}
+          custom={opening}
           variants={{
             enter: (opening: boolean) => (opening ? { y: '7%', opacity: 0 } : { scale: 0.97, opacity: 0 }),
             center: { y: 0, scale: 1, opacity: 1, transition: { y: tween(520, ease.reveal), scale: tween(460, ease.reveal), opacity: tween(360) } },
@@ -46,6 +51,19 @@ export function MusicScreen() {
   )
 }
 
+const HOME = 'home'
+const scrolls = new Map<string, number>()
+
+/** The list states of MusicScreen: closing an album or a subfolder, the page below is where it was left. Null: always from the top. */
+export function useKeptScroll(key: string | null) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (ref.current) ref.current.scrollTop = (key && scrolls.get(key)) || 0
+    if (key === HOME) for (const k of scrolls.keys()) if (k !== HOME) scrolls.delete(k)
+  }, [key])
+  return { ref, onScroll: (e: UIEvent<HTMLDivElement>) => { if (key) scrolls.set(key, e.currentTarget.scrollTop) } }
+}
+
 /** rememberSaveable: the search survives opening an album. */
 let savedQuery = ''
 
@@ -60,11 +78,12 @@ function MusicHome() {
     savedQuery = q
     setQueryState(q)
   }
+  const kept = useKeptScroll(HOME)
   const q = query.trim().toLowerCase()
   const songs = useMemo(() => (q ? lib.songs.filter((t) => [t.title, t.artist, t.album].some((s) => s.toLowerCase().includes(q))) : lib.songs), [lib, q])
   const playlists = useMemo(() => playlistsOf(prefs.playlists, lib.byId), [prefs.playlists, lib])
   const groups = useMemo(() => {
-    const all = tab === 'artists' ? lib.artists : tab === 'albums' ? lib.albums : tab === 'folders' ? lib.folders : tab === 'playlists' ? playlists : []
+    const all = tab === 'artists' ? lib.artists : tab === 'albums' ? lib.albums : tab === 'folders' ? (q ? lib.folders.flatMap(withSubfolders) : lib.folders) : tab === 'playlists' ? playlists : []
     return q ? all.filter((g) => g.title.toLowerCase().includes(q) || g.artist.toLowerCase().includes(q)) : all
   }, [lib, playlists, tab, q])
   const playingId = usePlayer((p) => currentTrack(p)?.id)
@@ -83,7 +102,7 @@ function MusicHome() {
   const tabLabel = musicTabs.find(([t]) => t === tab)![1]
   return (
     <div className="fill column status-pad">
-    <div className="scroll grow" style={{ paddingBottom: listBottom }}>
+    <div {...kept} className="scroll grow" style={{ paddingBottom: listBottom }}>
       <Header />
       <div style={{ padding: '0 20px' }}>
         <AnimatedHeadline text="La tua musica" gold="musica" />
@@ -110,8 +129,8 @@ function MusicHome() {
       ) : (
         <>
           {tab === 'playlists' && <div style={{ padding: '0 20px 12px' }}><NewPlaylistRow hint="Nome della nuova playlist" track={null} /></div>}
-          {groups.map((g, i) => <GroupRow key={g.key} group={g} index={i} tab={tab} />)}
-                  </>
+          {groups.map((g, i) => <GroupRow key={g.key} group={g} index={i} tab={tab} subtitle={tab === 'albums' ? `${g.artist} · ${g.tracks.length} brani` : tab === 'folders' && !q ? folderContents(g) : g.artist} />)}
+        </>
       )}
       {(tab === 'songs' ? songs : groups).length === 0 && tab !== 'playlists' && <div className="t-body-m" style={{ padding: 20 }}>Niente da mostrare</div>}
     </div>
@@ -122,7 +141,7 @@ function MusicHome() {
 const tabIcon: Record<MusicTab, IconName> = { songs: 'music_note', artists: 'person', albums: 'album', folders: 'folder', playlists: 'queue_music' }
 
 /** A row of artist, album, folder or playlist. */
-function GroupRow({ group: g, index, tab }: { group: Album; index: number; tab: MusicTab }) {
+export function GroupRow({ group: g, index, tab, subtitle }: { group: Album; index: number; tab: MusicTab; subtitle: string }) {
   return (
     <Appear index={index} className="lazy-row" style={{ padding: '5px 20px' }}>
       <Bouncy press={0.97} onLongPress={isAlbum(g) ? () => moveToBooks(g) : undefined} onClick={() => open({ openAlbum: g.key })} className="row card" style={{ padding: 10, borderRadius: 20 }}>
@@ -132,7 +151,7 @@ function GroupRow({ group: g, index, tab }: { group: Album; index: number; tab: 
         <Gap w={14} />
         <div className="grow">
           <div className="t-title-m ellipsis">{g.title}</div>
-          <div className="t-body-m ellipsis">{tab === 'albums' ? `${g.artist} · ${g.tracks.length} brani` : g.artist}</div>
+          <div className="t-body-m ellipsis">{subtitle}</div>
         </div>
         <Icon name="keyboard_arrow_right" color={DF.muted} />
       </Bouncy>

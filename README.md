@@ -27,7 +27,7 @@ Un lettore musicale nativo per Android, semplice e pieno di animazioni.
 - **Interruzioni degli audiolibri su Android**. Quando il navigatore o una notifica richiedono temporaneamente il controllo dell’audio, il capitolo si ferma e riparte quando Android restituisce il controllo. Una perdita permanente del controllo lascia il libro in pausa. I suoni che non richiedono il focus audio possono sovrapporsi.
 
 - **Due sezioni separate**: Musica e Audiolibri, nella barra in basso insieme a Info, con un indicatore che scorre da una all'altra.
-- **Musica**: brani, artisti, album, cartelle e playlist, ricerca istantanea, riproduzione casuale e ripetizione.
+- **Musica**: brani, artisti, album, cartelle (le principali, con le sottocartelle dentro) e playlist, ricerca istantanea, riproduzione casuale e ripetizione.
 - **Coda**: scorri un brano verso destra per farlo partire subito dopo (anche col casuale). Tenendolo premuto: aggiungi in coda, a una playlist, vai all'album o all'artista. Dal lettore apri la coda per saltare a un brano, toglierlo o riordinarla trascinando.
 - **Audiolibri**: ogni libro ricorda il capitolo e il punto in cui eri rimasto, con "Continua ad ascoltare", salti di 30 secondi, velocità da 0,8× a 2×, audio boost fino al 200% per le voci troppo basse e timer di spegnimento.
 - **Riconoscimento automatico**: sono audiolibri i file nella cartella `Audiobooks` o `Audiolibri` del telefono, i file `.m4b` e quelli marcati come audiolibro. Un album finito nel posto sbagliato si sposta con un tocco («È un audiolibro» / «Sposta nella musica») o tenendolo premuto.

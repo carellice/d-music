@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api } from './api.ts'
-import { buildLibrary, emptyLibrary, parsePlaylists, playlistsOf, type Album, type Library, type Track } from '../../../shared/library.ts'
+import { buildLibrary, emptyLibrary, parsePlaylists, playlistsOf, withSubfolders, type Album, type Library, type Track } from '../../../shared/library.ts'
 
 // The Hub of the Android app (Hub.kt) without the player: library, prefs, what is open on screen.
 // The library and the prefs come from the server (GET /api/state) and are cached per account on the
@@ -28,6 +28,8 @@ type Store = {
   section: Section
   /** Album, artist, folder or playlist open in the music (by key). */
   openAlbum: string | null
+  /** The ones it was opened from, still open below it: a subfolder is above its folder. */
+  below: string[]
   musicTab: MusicTab
   /** The song held down, with the playlist it was in (for «Togli dalla playlist»). */
   trackMenu: { track: Track; playlist: string | null } | null
@@ -76,6 +78,7 @@ let store: Store = {
   loaded: false,
   section: 'music',
   openAlbum: null,
+  below: [],
   musicTab: 'songs',
   trackMenu: null,
   queueOpen: false,
@@ -116,9 +119,10 @@ let outbox: Record<string, string | null> = {}
 function rebuild(tracks: Track[] | null, prefs: Record<string, string>) {
   const library = tracks ? buildLibrary(tracks, list(prefs.asBook), list(prefs.asMusic)) : emptyLibrary
   // The open album or book points to the freshly built one, or closes if it's gone.
-  const albumGone = store.openAlbum != null && groupIn(library, prefs, store.openAlbum) == null
+  const below = store.below.filter((k) => groupIn(library, prefs, k) != null)
+  const openAlbum = store.openAlbum != null && groupIn(library, prefs, store.openAlbum) == null ? below.pop() ?? null : store.openAlbum
   const bookGone = store.openBook != null && !library.books.some((a) => a.key === store.openBook)
-  set({ tracks, prefs, library, ...(albumGone ? { openAlbum: null } : {}), ...(bookGone ? { openBook: null } : {}) })
+  set({ tracks, prefs, library, openAlbum, below, ...(bookGone ? { openBook: null } : {}) })
 }
 
 function saveCache() {
@@ -239,7 +243,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function groupIn(library: Library, prefs: Record<string, string>, key: string): Album | null {
   const list = key.startsWith('artist:') ? library.artists
-    : key.startsWith('folder:') ? library.folders
+    : key.startsWith('folder:') ? library.folders.flatMap(withSubfolders)
     : key.startsWith('pl:') ? playlistsOf(prefs.playlists, library.byId)
     : library.albums
   return list.find((a) => a.key === key) ?? null
@@ -252,8 +256,11 @@ export const bookByKey = (key: string | null): Album | null => (key ? store.libr
 /** Opens something that the back gesture closes: one browser history entry each. */
 export function open(patch: Partial<Pick<Store, 'openAlbum' | 'openBook' | 'playerOpen' | 'infoOpen' | 'trackMenu' | 'queueOpen'>>) {
   history.pushState({ dmusic: true }, '')
-  set(patch)
+  set(patch.openAlbum ? { ...patch, ...above(patch.openAlbum) } : patch)
 }
+
+/** [key] opened above what is already open in the music, which the back gesture finds again. */
+export const above = (key: string) => ({ openAlbum: key, below: store.openAlbum && store.openAlbum !== key ? [...store.below, store.openAlbum] : store.below })
 
 /** Closes from a button: goes back in the history, and the back handler below does the closing. */
 export function back() {
@@ -263,9 +270,9 @@ export function back() {
 /** Something already closed by itself (an album moved away): only its history entry goes. */
 let dropNextPop = false
 
-function dropEntry() {
+function dropEntry(count = 1) {
   dropNextPop = true
-  history.back()
+  history.go(-count)
 }
 
 /** The tabs of the bar. Tapping the one already open goes back to its first page. */
@@ -274,7 +281,10 @@ export function goTo(section: Section) {
   if (s.infoOpen) {
     dropEntry()
     set({ infoOpen: false, section })
-  } else if (s.section === section && (section === 'music' ? s.openAlbum : s.openBook) != null) back()
+  } else if (s.section === section && section === 'music' && s.openAlbum != null) {
+    dropEntry(s.below.length + 1)
+    set({ openAlbum: null, below: [] })
+  } else if (s.section === section && section === 'books' && s.openBook != null) back()
   else set({ section })
 }
 
@@ -289,9 +299,9 @@ window.addEventListener('popstate', () => {
   else if (s.queueOpen) set({ queueOpen: false })
   else if (s.playerOpen) set({ playerOpen: false })
   else if (s.infoOpen) set({ infoOpen: false })
-  else if (s.section === 'music' && s.openAlbum != null) set({ openAlbum: null })
+  else if (s.section === 'music' && s.openAlbum != null) set({ openAlbum: s.below.at(-1) ?? null, below: s.below.slice(0, -1) })
   else if (s.section === 'books' && s.openBook != null) set({ openBook: null })
-  else if (s.openAlbum != null || s.openBook != null) set({ openAlbum: null, openBook: null })
+  else if (s.openAlbum != null || s.openBook != null) set({ openAlbum: null, below: [], openBook: null })
 })
 
 export function toast(text: string) {

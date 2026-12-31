@@ -4,12 +4,12 @@ import { alpha, DF } from '../lib/colors.ts'
 import { back, deletePlaylist, moveToBooks, moveToMusic } from '../lib/store.ts'
 import { currentTrack, playBook, playSongs, progress, usePlayer } from '../lib/player.ts'
 import { formatLong, formatTime } from '../../../shared/format.ts'
-import { isAlbum, type Album } from '../../../shared/library.ts'
+import { folderContents, isAlbum, ownTracks, type Album } from '../../../shared/library.ts'
 import { openTrackMenu, SwipeToPlayNext } from './Queue.tsx'
 import { Artwork, HeroBackdrop, useAccent } from '../components/Artwork.tsx'
 import { Appear, Bouncy, Chip, EqBars, Gap, GoldButton, Icon, ProgressLine } from '../components/ui.tsx'
 import { ease, tween } from '../components/motion.ts'
-import { listBottom } from './Music.tsx'
+import { GroupRow, listBottom, useKeptScroll } from './Music.tsx'
 
 /** Album or audiobook: cover over its own blur, play button, the tracks (Screens.kt AlbumDetail). */
 export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
@@ -21,8 +21,9 @@ export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
   const [chapter, done] = book ? progress(album) : [0, 0]
   const playlist = album.key.startsWith('pl:') ? album.key : null
   const [sure, setSure] = useState(false)
+  const kept = useKeptScroll(album.folders ? album.key : null)
   return (
-    <div className="fill scroll" style={{ paddingBottom: listBottom }}>
+    <div {...kept} className="fill scroll" style={{ paddingBottom: listBottom }}>
       <div style={{ position: 'relative' }}>
         <HeroBackdrop track={album.tracks[0] ?? null} seed={album.title} accent={accent} />
         <div className="column status-pad" style={{ position: 'relative', alignItems: 'center', textAlign: 'center' }}>
@@ -74,7 +75,9 @@ export function AlbumDetail({ album, book }: { album: Album; book: boolean }) {
           </div>
         </div>
       </div>
-      {album.tracks.map((t, i) => {
+      {album.folders?.map((f, i) => <GroupRow key={f.key} group={f} index={i} tab="folders" subtitle={folderContents(f)} />)}
+      {!!album.folders?.length && <Gap h={12} />}
+      {ownTracks(album).map((t, i) => {
         const current = t.id === playingId
         // Music rows: swipe for «Riproduci dopo», hold for the menu. In a playlist the same song can be there twice.
         const wrap = (row: ReactNode) => (book ? row : <SwipeToPlayNext track={t}>{row}</SwipeToPlayNext>)

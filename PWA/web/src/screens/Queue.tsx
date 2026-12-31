@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { animate, motion, Reorder, useDragControls, useMotionValue, useMotionValueEvent } from 'framer-motion'
 import { alpha, DF } from '../lib/colors.ts'
-import { addToPlaylist, albumByKey, back, open, removeFromPlaylist, set, useStore } from '../lib/store.ts'
+import { above, addToPlaylist, albumByKey, back, open, removeFromPlaylist, set, useStore } from '../lib/store.ts'
 import { addToQueue, clearUpcoming, currentTrack, playAt, playNext, removeAt, setUpcoming, usePlayer } from '../lib/player.ts'
 import { formatLong } from '../../../shared/format.ts'
 import { playlistsOf, type Track } from '../../../shared/library.ts'
@@ -61,7 +61,7 @@ export function TrackMenu() {
   const playlists = playlistsOf(prefs.playlists, lib.byId)
   const goTo = (key: string) => {
     // The menu's history entry becomes the one of the open album.
-    set({ trackMenu: null, playerOpen: false, queueOpen: false, section: 'music', openAlbum: key })
+    set({ trackMenu: null, playerOpen: false, queueOpen: false, section: 'music', ...above(key) })
   }
   const done = () => back()
   const album = albumByKey(String(t.albumId))

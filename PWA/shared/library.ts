@@ -15,8 +15,13 @@ export type Track = {
   auto: boolean
 }
 
-/** A music album or an audiobook: the tracks are the chapters, in order. */
-export type Album = { key: string; title: string; artist: string; tracks: Track[]; durationMs: number }
+/**
+ * A music album or an audiobook: the tracks are the chapters, in order. A folder also has its subfolders:
+ * their songs are in tracks too, after the ones right inside the folder (ownTracks).
+ */
+export type Album = { key: string; title: string; artist: string; tracks: Track[]; durationMs: number; folders?: Album[] }
+
+export const ownTracks = (a: Album) => a.tracks.slice(0, a.tracks.length - (a.folders ?? []).reduce((n, f) => n + f.tracks.length, 0))
 
 export type Library = { songs: Track[]; albums: Album[]; books: Album[]; artists: Album[]; folders: Album[]; byId: Map<number, Track> }
 
@@ -48,13 +53,36 @@ function artistsOf(songs: Track[]): Album[] {
   )))
 }
 
-/** Library.folders: the songs of every folder, by file name. Subtitle: the folder above. */
+/** Library.folders: the main folders of the account, with their subfolders inside. */
 function foldersOf(songs: Track[]): Album[] {
-  const parent = (p: string) => p.slice(0, Math.max(p.lastIndexOf('/'), 0))
-  return byTitle([...bucket(songs, (t) => parent(t.path))].map(([dir, list]) => toAlbum(
-    `folder:${dir}`, dir.slice(dir.lastIndexOf('/') + 1) || '/', parent(dir) || '/',
-    [...list].sort((a, b) => cmp(naturalKey(a.path), naturalKey(b.path))),
-  )))
+  const root = folderOf('', songs)
+  const loose = ownTracks(root)
+  let top = root.folders!
+  if (loose.length) top.push(toAlbum(root.key, 'Senza cartella', '/', loose))
+  // When everything is inside «Musica», the main folders are the ones in there.
+  while (top.length === 1 && top[0].folders && ownTracks(top[0]).length === 0) top = top[0].folders
+  return byName(top)
+}
+
+/** The folder [dir], where [list] are all the songs in it at any level. Subtitle: the folder above. */
+function folderOf(dir: string, list: Track[]): Album {
+  const own = list.filter((t) => t.path.lastIndexOf('/') <= dir.length)
+  const deeper = list.filter((t) => t.path.lastIndexOf('/') > dir.length)
+  const folders = byName([...bucket(deeper, (t) => t.path.slice(0, t.path.indexOf('/', dir.length + 1)))].map(([d, l]) => folderOf(d, l)))
+  const cut = dir.lastIndexOf('/')
+  return {
+    ...toAlbum(`folder:${dir}`, dir.slice(cut + 1), dir.slice(0, Math.max(cut, 0)) || '/',
+      [...own.sort((a, b) => cmp(naturalKey(a.path), naturalKey(b.path))), ...folders.flatMap((f) => f.tracks)]),
+    folders,
+  }
+}
+
+export const withSubfolders = (f: Album): Album[] => [f, ...(f.folders ?? []).flatMap(withSubfolders)]
+
+/** What a folder holds: «3 cartelle · 40 brani». */
+export function folderContents(f: Album): string {
+  const n = f.folders?.length ?? 0
+  return (n ? `${n} ${n === 1 ? 'cartella' : 'cartelle'} · ` : '') + count(f.tracks.length)
 }
 
 /** Prefs "playlists" (same JSON as the Android app): [{"name": …, "ids": […]}]. */
@@ -89,6 +117,9 @@ const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 /** naturalKey in Library.kt: "Part 2" before "Part 10", every number padded to 20 digits. */
 export const naturalKey = (s: string) => s.toLowerCase().replace(/\d+/g, (d) => d.replace(/^0+/, '').padStart(20, '0'))
 const byTitle = <T extends { title: string }>(list: T[]) => [...list].sort((a, b) => cmp(a.title.toLowerCase(), b.title.toLowerCase()))
+
+/** Folders: "Disco 2" before "Disco 10". */
+const byName = (list: Album[]) => [...list].sort((a, b) => cmp(naturalKey(a.title), naturalKey(b.title)))
 
 function group(tracks: Track[]): Album[] {
   const byAlbum = new Map<number, Track[]>()

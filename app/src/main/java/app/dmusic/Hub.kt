@@ -41,8 +41,13 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     var loaded by mutableStateOf(false)
     var section by mutableStateOf(Section.Music)
     var musicTab by mutableStateOf(MusicTab.Songs)
-    /** Album, artista, cartella o playlist aperti nella musica. */
-    var openAlbum by mutableStateOf<Album?>(null)
+    /** Album, artisti, cartelle e playlist aperti nella musica, uno sopra l'altro: una sottocartella sta sopra la sua cartella. */
+    var openAlbums by mutableStateOf<List<Album>>(emptyList())
+        private set
+    /** Quello in cima. Aprirne uno lo mette sopra gli altri, null li chiude tutti. */
+    var openAlbum: Album?
+        get() = openAlbums.lastOrNull()
+        set(a) { openAlbums = if (a == null) emptyList() else openAlbums.filter { it.key != a.key } + a }
     /** Il brano tenuto premuto, con la playlist da cui viene (per «Togli dalla playlist»). */
     var trackMenu by mutableStateOf<Pair<Track, String?>?>(null)
     var queueOpen by mutableStateOf(false)
@@ -127,7 +132,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
         loaded = true
         loadPlaylists()
         // Le schede aperte puntano agli album appena ricaricati.
-        openAlbum = openAlbum?.let { group(it.key) }
+        openAlbums = openAlbums.mapNotNull { group(it.key) }
         openBook = openBook?.let { o -> library.books.firstOrNull { it.key == o.key } }
     }
 
@@ -223,9 +228,14 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
     /** Album, artista, cartella o playlist con questa chiave, nella libreria attuale. */
     fun group(key: String): Album? = when {
         key.startsWith("artist:") -> library.artists.firstOrNull { it.key == key }
-        key.startsWith("folder:") -> library.folders.firstOrNull { it.key == key }
+        key.startsWith("folder:") -> library.folders.firstNotNullOfOrNull { f -> f.withSubfolders().firstOrNull { it.key == key } }
         key.startsWith("pl:") -> playlists.firstOrNull { it.key == key }
         else -> library.albums.firstOrNull { it.key == key }
+    }
+
+    /** Chiude quello in cima: si torna a quello sotto, o all'elenco. */
+    fun closeAlbum() {
+        openAlbums = openAlbums.dropLast(1)
     }
 
     private fun loadPlaylists() {
@@ -234,7 +244,7 @@ class Hub(private val context: Context, private val scope: CoroutineScope) {
             val tracks = ids.mapNotNull { library.byId[it] }
             Album("pl:$name", name, "${tracks.size} ${if (tracks.size == 1) "brano" else "brani"}", tracks)
         }
-        openAlbum = openAlbum?.let { o -> if (o.key.startsWith("pl:")) group(o.key) else o }
+        openAlbums = openAlbums.mapNotNull { o -> if (o.key.startsWith("pl:")) group(o.key) else o }
     }
 
     private fun editPlaylists(change: (MutableList<Pair<String, List<Long>>>) -> Unit) {

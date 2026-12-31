@@ -129,7 +129,7 @@ private fun App(hub: Hub) {
             hub.queueOpen -> hub.queueOpen = false
             hub.playerOpen -> hub.playerOpen = false
             hub.infoOpen -> hub.infoOpen = false
-            hub.section == Section.Music && hub.openAlbum != null -> hub.openAlbum = null
+            hub.section == Section.Music && hub.openAlbum != null -> hub.closeAlbum()
             hub.section == Section.Books && hub.openBook != null -> hub.openBook = null
             else -> { hub.openAlbum = null; hub.openBook = null }
         }
