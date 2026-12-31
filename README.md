@@ -32,6 +32,7 @@ Un lettore musicale nativo per Android, semplice e pieno di animazioni.
 - **Audiolibri**: ogni libro ricorda il capitolo e il punto in cui eri rimasto, con "Continua ad ascoltare", salti di 30 secondi, velocità da 0,8× a 2×, audio boost fino al 200% per le voci troppo basse e timer di spegnimento.
 - **Riconoscimento automatico**: sono audiolibri i file nella cartella `Audiobooks` o `Audiolibri` del telefono, i file `.m4b` e quelli marcati come audiolibro. Un album finito nel posto sbagliato si sposta con un tocco («È un audiolibro» / «Sposta nella musica») o tenendolo premuto.
 - **Riproduzione in background** con notifica, comandi delle cuffie e schermata di blocco. Si ferma da sola se stacchi le cuffie.
+- **Comandi vocali**: «Metti Thriller su D Music» o «Riprendi l'audiolibro su D Music» con Gemini, l'Assistente Google o Android Auto. Info → Comandi vocali spiega cosa dire. Sul telefono è Gemini a decidere se passare la richiesta all'app; in Android Auto serve «Origini sconosciute» nelle sue impostazioni sviluppatore.
 - **Modalità server** (facoltativa): collega l'app al tuo server D Music su CasaOS per ascoltare in streaming la musica del server, con gli stessi progressi della versione web e **Salva offline** per album e libri. Info → Server.
 - **Aggiornamenti dall'app**: apri Info dalla barra in basso, D Music legge l'ultima release di questa repository, scarica l'APK e lo installa. Quando c'è una versione nuova compare un avviso in Home.
 

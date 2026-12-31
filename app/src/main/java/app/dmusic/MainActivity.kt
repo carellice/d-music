@@ -1,9 +1,12 @@
 package app.dmusic
 
 import android.Manifest
+import android.app.SearchManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -63,7 +66,19 @@ class MainActivity : ComponentActivity() {
         hub = Hub(applicationContext, lifecycleScope)
         hub.connect()
         hub.checkUpdate(silent = true)
+        if (savedInstanceState == null) voice(intent)
         setContent { Root(hub) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        voice(intent)
+    }
+
+    /** L'assistente può aprire l'app con la richiesta; riaprendola dai recenti Android la ripete, e lì non deve suonare di nuovo. */
+    private fun voice(intent: Intent) {
+        if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        hub.voice(intent.getStringExtra(SearchManager.QUERY).orEmpty())
     }
 
     override fun onStart() {

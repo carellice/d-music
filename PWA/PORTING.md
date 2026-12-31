@@ -124,9 +124,10 @@ per account (`prefs` table), the library cache in `tracks`.
 
 | Feature | Web equivalent | Status |
 |---|---|---|
-| Background playback (`MediaSessionService`) | `<audio>` + Media Session (Android Chrome keeps playing with the notification) | done |
+| Background playback (`MediaLibraryService`) | `<audio>` + Media Session (Android Chrome keeps playing with the notification) | done |
 | Pause on headphones unplugged | browser does it on Android | done (browser) |
 | READ_MEDIA_AUDIO permission | account login | done |
+| Voice commands (Gemini / Google Assistant / Android Auto) | none: browsers cannot receive assistant requests | not portable |
 | In-app APK updater | server nightly update + service worker; banner when a new build is waiting | done |
 
 ## Settings
